@@ -15,8 +15,9 @@ use SugarCraft\Core\Msg;
  * One second elapsed during the App's audiobook playback. The
  * {@see \SugarCraft\Video\AudioPlayer} exposes no playhead, so the App estimates
  * the elapsed position of its active {@see \Phlix\Console\Audio\AudiobookSession}
- * by counting these 1-second ticks while the book plays (re-arming each tick,
- * each adding 1000ms) — and reports/persists progress off that count.
+ * from these 1-second ticks while the book plays (re-arming each tick; the
+ * session anchors each advance to monotonic time, so a stalled loop catches the
+ * position UP) — and reports/persists progress off a count of these ticks.
  *
  * A DEDICATED tick Msg (distinct from the App's music {@see NowPlayingTickMsg})
  * so the two never cross-fire a tick.

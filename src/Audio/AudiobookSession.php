@@ -24,15 +24,31 @@ use SugarCraft\Video\AudioPlayer;
  *
  * An audiobook is ONE signed stream; chapters are seek markers into it. The
  * {@see AudioPlayer} exposes no playhead clock, so the elapsed position is
- * ESTIMATED by counting 1-second {@see \Phlix\Console\Msg\AudiobookTickMsg}s
- * (each adding 1000ms) while playing, and progress is reported (POSTed) throttled
- * off a tick count.
+ * ESTIMATED — and progress is reported (POSTed) throttled off a count of
+ * 1-second {@see \Phlix\Console\Msg\AudiobookTickMsg}s.
+ *
+ * The playhead is pinned to real time [review console__playback 070]:
+ * {@see ticked()} measures hrtime deltas since the session's last monotonic
+ * anchor (re-captured on every position/pause/epoch change) instead of counting
+ * a nominal +1 per synthetic tick — a stalled event loop catches the position
+ * UP, it never drifts the displayed time behind the audio it represents. The
+ * clock is a constructor seam ({@see $positionClock}) so tests drive it directly.
+ *
+ * A companion that dies on its own ENDS the session [console-playback-007]: the
+ * vendor's `onExit` notice — installed from {@see childExitSeam()} where the
+ * player is built, and otherwise read from the very sighting inside
+ * {@see AudioPlayer::isPlaying()} that fires it — freezes the playhead at the
+ * death point and makes {@see endReached()} honest. The position held when the
+ * voice stopped is the position reported, never one the audio never played.
  *
  * Immutable, clone-mutate (like {@see MusicSession}): every transition returns a
  * copy. Only {@see teardown()} mutates `$this` in place — it stops the underlying
  * {@see AudioPlayer} subprocess (idempotent). The {@see $chapterIndexMemo} is
  * likewise mutated in place, but it is a private search cache that is revalidated
  * against the current position on every use — observable state stays copy-only.
+ * The {@see $childExitSeam} is a readonly cell assigned once in the constructor,
+ * so every clone reads and writes the SAME notice — recording an exit is visible
+ * to the whole clone chain without breaking the copy-only rule.
  * The {@see $audiobook},
  * {@see $chapters} and {@see $audiobookId} are stable collaborators (readonly);
  * the rest is mutable view-state (PHP forbids reassigning a readonly property
@@ -45,7 +61,39 @@ use SugarCraft\Video\AudioPlayer;
  */
 final class AudiobookSession implements NowPlayingSession
 {
+    /** Nanoseconds per millisecond, the unit the monotonic anchor clock is converted through. */
+    public const NS_PER_MS = 1_000_000;
+
     private bool $tornDown = false;
+
+    /**
+     * Monotonic playhead anchor [review console__playback 070]: the position
+     * held when {@see $anchorNs} was read (null anchor while paused — a pause
+     * gap must never count towards the playhead), re-captured by
+     * {@see reanchor()} whenever position, pause state, or epoch changes.
+     */
+    private ?int $anchorNs = null;
+
+    private int $anchorPositionMs = 0;
+
+    /**
+     * The clock this session measures against: production reads
+     * {@see \hrtime()}, tests inject their own monotonic counter. Assigned once
+     * in the constructor, so it is effectively immutable across clones.
+     */
+    private \Closure $positionClock;
+
+    /**
+     * The child-exit notice cell [console-playback-007]: call with an int to
+     * record a natural exit (first code wins, mirroring the vendor's fire-once
+     * per-spawn law), with nothing to read it back. Assigned once in the
+     * constructor and shared by every clone — this is the closure an
+     * {@see AudioPlayer} is built with as its `$onExit` seam, and the fallback
+     * observation in {@see childExitCode()} writes the same cell.
+     *
+     * @var \Closure(?int=): ?int
+     */
+    private readonly \Closure $childExitSeam;
 
     /**
      * Memoized answer of {@see currentChapterIndex()} for the chapter list this
@@ -62,6 +110,9 @@ final class AudiobookSession implements NowPlayingSession
      * @param list<AudiobookChapter> $chapters
      * @param int $positionMs Estimated ABSOLUTE position in MILLISECONDS.
      * @param int $ticksSinceReport ticks since the last throttled progress report.
+     * @param null|\Closure(): int $positionClock nanosecond monotonic clock seam (tests),
+     *                                           default the production hrtime
+     * @param null|\Closure(?int=): ?int $childExitSeam shared exit-notice cell, default a fresh one
      */
     public function __construct(
         private AudioPlayer $player,
@@ -71,8 +122,13 @@ final class AudiobookSession implements NowPlayingSession
         private bool $paused,
         private int $epoch,
         private int $ticksSinceReport = 0,
+        ?\Closure $positionClock = null,
+        ?\Closure $childExitSeam = null,
     ) {
         $this->audiobookId = $audiobook->id;
+        $this->positionClock = $positionClock ?? self::productionClock();
+        $this->childExitSeam = $childExitSeam ?? self::freshChildExitSeam();
+        $this->reanchor();
     }
 
     // ---- accessors -----------------------------------------------------
@@ -119,6 +175,46 @@ final class AudiobookSession implements NowPlayingSession
     }
 
     /**
+     * The vendor's `onExit` subscription target [console-playback-007]: the
+     * closure an {@see AudioPlayer} is built with so the child's OWN termination
+     * is recorded here (parent-initiated pause()/stop() closes never fire it —
+     * the vendor's documented law). Read back through {@see childExitCode()}.
+     *
+     * @return \Closure(?int=): ?int
+     */
+    public function childExitSeam(): \Closure
+    {
+        return $this->childExitSeam;
+    }
+
+    /**
+     * The exit code of a naturally-departed companion, or null while the session
+     * has no recorded exit. The seam-wired notice is the primary channel; the
+     * fallback reads the same sighting the vendor fires it from — a started,
+     * no-longer-playing child on a chain the session still believes is live
+     * (not paused, not torn down) has lost its voice, and whatever code the
+     * player reports (signal deaths answer -1) settles the notice.
+     */
+    public function childExitCode(): ?int
+    {
+        if (($recorded = ($this->childExitSeam)()) !== null) {
+            return $recorded;
+        }
+
+        if (!$this->paused && !$this->tornDown && $this->player->hasStarted() && !$this->player->isPlaying()) {
+            ($this->childExitSeam)($this->player->exitCode() ?? -1);
+        }
+
+        return ($this->childExitSeam)();
+    }
+
+    /** True once the companion child has exited (naturally) — the session's playhead is frozen. */
+    public function childExited(): bool
+    {
+        return $this->childExitCode() !== null;
+    }
+
+    /**
      * The now-playing title — the CURRENT chapter's title, falling back to the
      * audiobook title (a chapterless book, or a position past the last chapter).
      */
@@ -154,10 +250,16 @@ final class AudiobookSession implements NowPlayingSession
         return $this->audiobook->durationMs !== null ? self::clock($this->audiobook->durationMs) : '—';
     }
 
-    /** True once the elapsed position reaches the audiobook's known duration. */
+    /**
+     * True once the elapsed position reaches the audiobook's known duration —
+     * or once the companion child has exited: the voice stopped, so the session
+     * has honestly ended at the position it holds, and that death-point
+     * position is what a final report carries [console-playback-007].
+     */
     public function endReached(): bool
     {
-        return $this->audiobook->durationMs !== null && $this->positionMs >= $this->audiobook->durationMs;
+        return $this->childExited()
+            || ($this->audiobook->durationMs !== null && $this->positionMs >= $this->audiobook->durationMs);
     }
 
     // ---- audiobook-specific progress -----------------------------------
@@ -268,6 +370,7 @@ final class AudiobookSession implements NowPlayingSession
     {
         $next = clone $this;
         $next->paused = $paused;
+        $next->reanchor();
 
         return $next;
     }
@@ -276,6 +379,7 @@ final class AudiobookSession implements NowPlayingSession
     {
         $next = clone $this;
         $next->epoch = $epoch;
+        $next->reanchor();
 
         return $next;
     }
@@ -284,6 +388,7 @@ final class AudiobookSession implements NowPlayingSession
     {
         $next = clone $this;
         $next->positionMs = $positionMs;
+        $next->reanchor();
 
         return $next;
     }
@@ -297,11 +402,29 @@ final class AudiobookSession implements NowPlayingSession
         return $next;
     }
 
-    /** One playback second elapsed: +1000ms and one tick toward the throttle. */
+    /**
+     * Advance one heartbeat: the floor is +1 nominal second (a healthy 1 Hz
+     * chain lands exactly there), but the anchor wins when the loop lagged —
+     * the position is at least `anchorPositionMs + elapsed-millis-since-
+     * (re)anchor`, so a stalled loop never moves the playhead 1:1 with ticks
+     * [review console__playback 070]. A paused chain carries no anchor and
+     * advances by the floor alone (the App never ticks a paused session). A
+     * session whose companion exited is FROZEN: it returns itself — no advance,
+     * no throttle count — because the death-point position is the honest end
+     * and a position the audio never played must never be reported
+     * [console-playback-007].
+     */
     public function ticked(): static
     {
-        $next = clone $this;
-        $next->positionMs = $this->positionMs + 1000;
+        if ($this->childExited()) {
+            return $this;
+        }
+
+        $floor = $this->positionMs + 1000;
+        $next = $this->anchorNs === null ? $this->withPositionMs($floor) : $this->withPositionMs(max(
+            $floor,
+            $this->anchorPositionMs + intdiv(($this->positionClock)() - $this->anchorNs, self::NS_PER_MS),
+        ));
         $next->ticksSinceReport = $this->ticksSinceReport + 1;
 
         return $next;
@@ -321,5 +444,50 @@ final class AudiobookSession implements NowPlayingSession
     private static function clock(int $ms): string
     {
         return Clock::format(intdiv(max(0, $ms), 1000));
+    }
+
+    /**
+     * Re-capture the monotonic anchor for this object's CURRENT state: an
+     * unpaused session marks "position X started now"; a paused one carries no
+     * anchor at all, so the resume (or first play) re-marks from the pause
+     * boundary and the gap never counts [review console__playback 070].
+     */
+    private function reanchor(): void
+    {
+        $this->anchorNs = $this->paused ? null : ($this->positionClock)();
+        $this->anchorPositionMs = $this->positionMs;
+    }
+
+    /**
+     * The production anchor clock: nanoseconds since an arbitrary boot epoch
+     * ({@see \hrtime()} — monotonic, immune to wall-clock steps).
+     *
+     * @return \Closure(): int
+     */
+    private static function productionClock(): \Closure
+    {
+        return static fn (): int => hrtime(true);
+    }
+
+    /**
+     * A fresh exit-notice cell: call with an int to record a natural exit (the
+     * FIRST code wins — a later respawn's notice, or a second observation of
+     * the same death, cannot overwrite the settled one), with nothing to read
+     * the recorded code back. The captured variable is the cell: every clone
+     * shares the closure, so the notice survives the clone chain.
+     *
+     * @return \Closure(?int=): ?int
+     */
+    private static function freshChildExitSeam(): \Closure
+    {
+        $code = null;
+
+        return static function (?int $exitCode = null) use (&$code): ?int {
+            if ($exitCode !== null) {
+                $code ??= $exitCode;
+            }
+
+            return $code;
+        };
     }
 }

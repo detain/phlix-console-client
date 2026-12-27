@@ -9,9 +9,12 @@ use Phlix\Console\Api\Dto\AudiobookChapter;
 use Phlix\Console\Audio\AudiobookSession;
 use Phlix\Console\Tests\Video\FakeAudioPlayer;
 use PHPUnit\Framework\TestCase;
+use SugarCraft\Video\AudioPlayer;
 
 final class AudiobookSessionTest extends TestCase
 {
+    private const MS = AudiobookSession::NS_PER_MS;
+
     private function audiobook(array $overrides = []): Audiobook
     {
         return Audiobook::fromArray(array_merge([
@@ -44,16 +47,79 @@ final class AudiobookSessionTest extends TestCase
         bool $paused = false,
         int $epoch = 1,
         int $ticksSinceReport = 0,
+        ?\Closure $positionClock = null,
+        ?\Closure $childExitSeam = null,
+        ?AudioPlayer $player = null,
     ): AudiobookSession {
         return new AudiobookSession(
-            new FakeAudioPlayer('u'),
+            $player ?? new FakeAudioPlayer('u'),
             $audiobook ?? $this->audiobook(),
             $chapters ?? $this->chapters(),
             $positionMs,
             $paused,
             $epoch,
             $ticksSinceReport,
+            // Frozen at 0 by default: every tick then lands on the +1000ms floor
+            // deterministically, instead of reading the real hrtime and letting a
+            // loaded runner turn a stall into a playhead jump. Drift tests pass
+            // their own scripted clock.
+            $positionClock ?? self::scriptedClock()[0],
+            $childExitSeam,
         );
+    }
+
+    /**
+     * A monotonic nanosecond clock the test drives by hand: every read returns
+     * the instant last set through the returned setter, so a stalled loop or a
+     * pause gap can be made exactly as long as the assertion needs [review
+     * console__playback 070].
+     *
+     * @return array{0: \Closure(): int, 1: \Closure(int): void} the clock seam and its setter
+     */
+    private static function scriptedClock(int $startNs = 0): array
+    {
+        $now = $startNs;
+        $clock = static function () use (&$now): int {
+            return $now;
+        };
+        $advanceTo = static function (int $ns) use (&$now): void {
+            $now = $ns;
+        };
+
+        return [$clock, $advanceTo];
+    }
+
+    /**
+     * A companion double that answers the vendor's real liveness trio — started,
+     * no longer running, died with $exitCode — so the session's fallback
+     * observation of a natural child death is reachable without a subprocess.
+     */
+    private function companion(bool $started = true, bool $playing = false, ?int $exitCode = null): AudioPlayer
+    {
+        return new class ($started, $playing, $exitCode) extends AudioPlayer {
+            public function __construct(
+                private readonly bool $wasStarted,
+                private readonly bool $isAlive,
+                private readonly ?int $diedWith,
+            ) {
+                parent::__construct('u');
+            }
+
+            public function hasStarted(): bool
+            {
+                return $this->wasStarted;
+            }
+
+            public function isPlaying(): bool
+            {
+                return $this->isAlive;
+            }
+
+            public function exitCode(): ?int
+            {
+                return $this->diedWith;
+            }
+        };
     }
 
     // ---- accessors -----------------------------------------------------
@@ -148,6 +214,214 @@ final class AudiobookSessionTest extends TestCase
         $session = $this->session($this->audiobook(['duration_ms' => null]), positionMs: 99_999_999);
 
         self::assertFalse($session->endReached(), 'no duration → never ends');
+    }
+
+    // ---- scripted clock: the monotonic anchor [console-playback-007] ----
+
+    public function testAStalledLoopCatchesThePlayheadUpInsteadOfDriftingBehindIt(): void
+    {
+        [$clock, $at] = self::scriptedClock();
+        $session = $this->session(positionMs: 4000, positionClock: $clock);
+
+        // The loop stalls for 30 seconds and two late heartbeats arrive at once:
+        // the anchor, not the tick count, decides where the playhead is.
+        $at(30 * 1000 * self::MS);
+        $ticked = $session->ticked();
+
+        self::assertSame(
+            34_000,
+            $ticked->positionMs(),
+            '30 s of real playback since the anchor, not the nominal +1000ms',
+        );
+
+        // The re-anchor happened with the advance, so the NEXT tick of the same
+        // burst adds its own floor only — the 30 s are not counted twice.
+        self::assertSame(35_000, $ticked->ticked()->positionMs(), 'no double-billing of the caught-up span');
+    }
+
+    public function testAHealthyTickChainLandsExactlyOnTheNominalFloor(): void
+    {
+        [$clock, $at] = self::scriptedClock();
+        $session = $this->session(positionMs: 0, positionClock: $clock);
+
+        for ($second = 1; $second <= 10; $second++) {
+            $at($second * 1000 * self::MS);
+            $session = $session->ticked();
+
+            self::assertSame($second * 1000, $session->positionMs(), "tick $second of a 1 Hz chain");
+        }
+    }
+
+    public function testTheAnchorNeverMovesThePlayheadBackwards(): void
+    {
+        // A clock that reads BEFORE the anchor (a hand-set scripted clock, or a
+        // resumed session whose anchor was captured later) must not subtract:
+        // the +1000ms floor is the minimum advance.
+        [$clock, $at] = self::scriptedClock(50 * 1000 * self::MS);
+        $session = $this->session(positionMs: 1000, positionClock: $clock);
+
+        $at(10 * 1000 * self::MS);
+
+        self::assertSame(2000, $session->ticked()->positionMs(), 'the floor wins over a negative delta');
+    }
+
+    public function testAPauseGapIsExcludedFromTheResumedPosition(): void
+    {
+        [$clock, $at] = self::scriptedClock();
+        $session = $this->session(positionMs: 30_000, positionClock: $clock);
+
+        $at(10 * 1000 * self::MS);
+        $paused = $session->withPaused(true);
+
+        $at(610 * 1000 * self::MS); // ten minutes of wall time pass while paused
+        self::assertSame(
+            31_000,
+            $paused->ticked()->positionMs(),
+            'a paused chain carries no anchor: the gap advances it by the +1000ms floor alone',
+        );
+
+        $resumed = $paused->withPaused(false);
+        self::assertSame(30_000, $resumed->positionMs(), 'the resume itself moves nothing');
+
+        $at(615 * 1000 * self::MS);
+        self::assertSame(
+            35_000,
+            $resumed->ticked()->positionMs(),
+            'only the five seconds lived after the resume count — the 600 s pause gap is excluded',
+        );
+    }
+
+    public function testASeekReBasesTheAnchorAtTheSeekInstant(): void
+    {
+        $second = 1000 * self::MS;
+        [$clock, $at] = self::scriptedClock(500 * $second);
+        $session = $this->session(positionMs: 40_000, positionClock: $clock);
+
+        $at(530 * $second);
+        $seeked = $session->withPositionMs(10_000); // the anchor is re-captured here, at t = 530 s
+
+        $at(531 * $second - 1);
+        self::assertSame(
+            11_000,
+            $seeked->ticked()->positionMs(),
+            'one nanosecond short of a full second since the re-base is still the +1000ms floor',
+        );
+
+        $at(560 * $second);
+        self::assertSame(
+            40_000,
+            $seeked->ticked()->positionMs(),
+            'the position is 10 s plus the time lived since the seek — no drift from the pre-seek anchor',
+        );
+    }
+
+    // ---- child-exit subscription [console-playback-007] -----------------
+
+    public function testAnExitRecordedThroughTheSeamFreezesThePlayhead(): void
+    {
+        $session = $this->session(positionMs: 9_000);
+        $seam = $session->childExitSeam();
+
+        self::assertNull($session->childExitCode(), 'nothing has departed yet');
+
+        $seam(137); // the vendor's onExit notice, fired at the child's own termination
+
+        $frozen = $session->ticked();
+
+        self::assertSame($session, $frozen, 'an exited session returns itself: no advance, no re-count');
+        self::assertSame(9_000, $frozen->positionMs(), 'the clock froze at the death point');
+        self::assertSame(0, $frozen->ticksSinceReport(), 'the throttle counter stops too — nothing past it is saved');
+        self::assertSame(137, $frozen->childExitCode());
+        self::assertTrue($frozen->childExited());
+    }
+
+    public function testTheExitNoticeSurvivesTheCloneChain(): void
+    {
+        // The seam is a readonly cell assigned once, so a clone created BEFORE
+        // the notice and one created AFTER it both read the same death.
+        $session = $this->session(positionMs: 5_000);
+        $older = $session->withPaused(true)->withPaused(false);
+
+        $older->childExitSeam()(1);
+
+        self::assertSame(1, $session->childExitCode(), 'the whole clone chain sees the one notice');
+        self::assertSame(1, $older->childExitCode());
+    }
+
+    public function testTheFirstExitCodeWinsOverALaterOne(): void
+    {
+        $session = $this->session();
+        $seam = $session->childExitSeam();
+
+        $seam(9);
+        $seam(0); // a respawn's clean exit must not overwrite the settled death
+
+        self::assertSame(9, $session->childExitCode(), 'the notice is fire-once, first code wins');
+    }
+
+    public function testAStartedCompanionThatStoppedPlayingReportsAHonestEnd(): void
+    {
+        // No seam was wired into the player (a foreign factory built it), so the
+        // session falls back to the vendor's own sighting: started, not playing,
+        // not paused, not torn down — the voice is gone.
+        $session = $this->session(positionMs: 1_000, player: $this->companion(exitCode: 1));
+
+        self::assertSame(1, $session->childExitCode());
+        self::assertTrue($session->endReached(), 'the book ends honestly when the voice stops');
+        self::assertSame($session, $session->ticked(), 'and the playhead never advances past it');
+    }
+
+    public function testASignalDeathWithNoVendorCodeSettlesToMinusOne(): void
+    {
+        $session = $this->session(player: $this->companion(exitCode: null));
+
+        self::assertSame(-1, $session->childExitCode(), 'the vendor reserves -1 for signal deaths');
+    }
+
+    public function testAPausedSessionNeverReadsAParentInitiatedCloseAsAChildDeath(): void
+    {
+        // pause() TERMINATES the vendor subprocess on purpose, so a paused
+        // session's player is legitimately not-running — that is the user's
+        // pause, not a death, and must not freeze or end anything.
+        $session = $this->session(positionMs: 2_000, paused: true, player: $this->companion());
+
+        self::assertNull($session->childExitCode(), 'a pause close is not a child exit');
+        self::assertFalse($session->endReached());
+        self::assertSame(3_000, $session->ticked()->positionMs(), 'the paused chain still advances by the floor');
+    }
+
+    public function testAnUnstartedPlayerIsNotADeathAndALivePlayerNeverIs(): void
+    {
+        self::assertNull(
+            $this->session(player: $this->companion(started: false, playing: false))->childExitCode(),
+            'a never-spawned companion has nothing to have exited from',
+        );
+        self::assertNull(
+            $this->session(player: $this->companion(playing: true, exitCode: 0))->childExitCode(),
+            'a playing companion has not exited',
+        );
+    }
+
+    public function testATornDownSessionReportsNoDeath(): void
+    {
+        // teardown() is the parent's own close — the session is over by request,
+        // and must not be re-read as a child that died on its own.
+        $session = $this->session(player: $this->companion());
+        $session->teardown();
+
+        self::assertNull($session->childExitCode());
+    }
+
+    public function testTheExitSeamIsTheClosureShapeTheVendorAccepts(): void
+    {
+        // The vendor's $onExit is `(\Closure(int):void)|null`; the session's cell
+        // is callable with an int, so it can be handed straight to the player at
+        // the construction site.
+        $session = $this->session();
+
+        self::assertIsCallable($session->childExitSeam());
+        $session->childExitSeam()(0);
+        self::assertSame(0, $session->childExitCode(), 'a clean natural end is still an exit');
     }
 
     // ---- audiobook-specific progress -----------------------------------

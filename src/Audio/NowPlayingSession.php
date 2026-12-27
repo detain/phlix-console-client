@@ -60,12 +60,14 @@ interface NowPlayingSession
     public function withEpoch(int $epoch): static;
 
     /**
-     * A copy advanced by ONE heartbeat. Music anchors to monotonic time: the
-     * floor is +1 second (a healthy 1 Hz tick chain lands exactly there) but
-     * hrtime deltas since the last anchor win, so a stalled loop catches the
-     * playhead UP instead of drifting 1:1 with ticks [review console__playback
-     * 070]. An audiobook advances a nominal +1000ms. The App arms a 1-second
-     * tick, so one heartbeat is at least one playback second.
+     * A copy advanced by ONE heartbeat. Both kinds anchor to monotonic time:
+     * the floor is +1 second (a healthy 1 Hz tick chain lands exactly there)
+     * but hrtime deltas since the last anchor win, so a stalled loop catches
+     * the playhead UP instead of drifting 1:1 with ticks [review
+     * console__playback 070]. A session whose companion child has exited is
+     * frozen — the tick returns it unchanged at the death-point position. The
+     * App arms a 1-second tick, so one heartbeat is at least one playback
+     * second.
      */
     public function ticked(): static;
 
