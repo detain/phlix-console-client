@@ -342,6 +342,24 @@ final class AppPasteTest extends TestCase
         self::assertCount(self::EXPECTED_PASTE_CAP, $this->pasteKeys($cmd));
     }
 
+    /**
+     * [phlix-console-shell-032] The cap is applied by slicing the string to
+     * the replayable CODEPOINT prefix before splitting (mb_substr), not by
+     * splitting the whole payload and dropping the tail. The observable law
+     * this pins: the prefix cut is codepoint-exact — a multibyte paste caps
+     * at EXPECTED_PASTE_REPLAY_KEYS whole runes, never a mojibake fragment.
+     */
+    public function testThePasteCapCutsOnCodepointBoundaries(): void
+    {
+        [, $cmd] = $this->paletteApp()->update(new PasteMsg(str_repeat('é', 5000)));
+
+        $keys = $this->pasteKeys($cmd);
+        self::assertCount(self::EXPECTED_PASTE_CAP, $keys);
+        foreach ($keys as $k) {
+            self::assertSame('é', $k->rune, 'every replayed rune survives the prefix cut whole');
+        }
+    }
+
     public function testEmptyAfterFilterPasteIsNoop(): void
     {
         $app = $this->paletteApp();

@@ -367,9 +367,16 @@ final readonly class FilterBar
         $count = count($this->availableGenres);
         $cursor = max(0, min($this->genreCursor, $count - 1));
 
-        $widths = [];
+        // Prefix sums over [chip width + one joiner] turn the old
+        // slice-and-sum scan (O(n²) over viewports) into an O(n) walk
+        // [S-shell-032]. A window [offset, last) spans last-offset chips
+        // and last-offset-1 joiners, so its cost is exactly
+        // $prefix[$last] - $prefix[$offset] - 1 — equal to the old
+        // array_sum(array_slice(...)) + (n-1) (pinned by the equality
+        // fixture against the legacy implementation).
+        $prefix = array_fill(0, $count + 1, 0);
         foreach ($this->availableGenres as $index => $genre) {
-            $widths[$index] = Width::string('[' . $genre . ']');
+            $prefix[$index + 1] = $prefix[$index] + Width::string('[' . $genre . ']') + 1;
         }
 
         $best = [$cursor, $cursor + 1];
@@ -377,7 +384,7 @@ final readonly class FilterBar
         for ($viewport = 1; $viewport <= $count; $viewport++) {
             $offset = ListWindow::offset($count, $cursor, $viewport);
             $last = min($count, $offset + $viewport);
-            $needed = array_sum(array_slice($widths, $offset, $last - $offset)) + ($last - $offset - 1);
+            $needed = $prefix[$last] - $prefix[$offset] - 1;
 
             if ($needed <= $budget) {
                 $best = [$offset, $last];

@@ -14,6 +14,7 @@ use Phlix\Console\Api\Dto\Coerce;
 use Phlix\Console\I18n\Lang;
 use SugarCraft\ColorProfile\DetectionChain;
 use SugarCraft\Core\Util\Color;
+use SugarCraft\Core\Util\ColorProfile;
 use SugarCraft\Style\Border;
 use SugarCraft\Style\Style;
 
@@ -116,6 +117,19 @@ use SugarCraft\Style\Style;
  * or an enabled plugin theme slug — anything else, display names included,
  * answers 400. Every settings sync therefore sends {@see $id} and never
  * {@see $name}.
+ *
+ * ## Style-graph memoization (S-shell-032)
+ *
+ * The style factories below mint a fresh immutable {@see Style} graph on
+ * every call, and the App's per-frame chrome path reaches them each
+ * repaint. Graphs are now memoized per (ambient colour profile,
+ * suppression verdict, palette inputs) scope: N frames rebuild each node
+ * exactly once and a hit hands back the identical Style — safe to share
+ * because Style is immutable (every fluent setter clones). The fail-loud
+ * role/slot guards still run BEFORE the memo, so a bad call is convicted
+ * on every call, never served from cache. {@see resetStyleGraph()} and
+ * {@see styleGraphBuilds()} are the test seams mirroring the detection
+ * cache law.
  *
  * ## Fallback disclosure (S-shell-10, finding 014)
  *
@@ -615,11 +629,13 @@ final readonly class Theme
      */
     public function brandStyle(): Style
     {
-        if ($this->accent === null || self::colorSuppressed()) {
-            return Style::new();
-        }
+        return self::styleMemo('brand|' . ($this->accent ?? '-'), function (): Style {
+            if ($this->accent === null || self::colorSuppressed()) {
+                return Style::new();
+            }
 
-        return Style::new()->fg(Color::hex($this->accent))->resolveProfile();
+            return Style::new()->fg(Color::hex($this->accent))->resolveProfile();
+        });
     }
 
     /**
@@ -629,11 +645,13 @@ final readonly class Theme
      */
     public function statusStyle(): Style
     {
-        if ($this->muted === null || self::colorSuppressed()) {
-            return Style::new();
-        }
+        return self::styleMemo('status|' . ($this->muted ?? '-'), function (): Style {
+            if ($this->muted === null || self::colorSuppressed()) {
+                return Style::new();
+            }
 
-        return Style::new()->fg(Color::hex($this->muted))->resolveProfile();
+            return Style::new()->fg(Color::hex($this->muted))->resolveProfile();
+        });
     }
 
     /** Role token: filled rating stars and match-score emphasis. */
@@ -714,20 +732,29 @@ final readonly class Theme
      */
     public function widgetStyle(string $role, bool $reversed = false): Style
     {
+        // The fail-loud boundary stays OUT of the memo: an unknown role is a
+        // programming error on EVERY call, not a cacheable value. The key
+        // carries the resolved palette bytes (not the theme id) so two
+        // instances sharing an id but not a palette can never collide.
         [$hex, $bold] = $this->widgetRole($role);
 
-        $style = Style::new();
-        if ($bold) {
-            $style = $style->bold();
-        }
-        if ($reversed) {
-            $style = $style->reverse();
-        }
-        if ($hex !== null && !self::colorSuppressed()) {
-            $style = $style->fg(Color::hex($hex));
-        }
+        return self::styleMemo(
+            'widget|' . ($hex ?? '-') . '|' . ($bold ? 'bold' : '-') . '|' . ($reversed ? 'rev' : '-'),
+            function () use ($hex, $bold, $reversed): Style {
+                $style = Style::new();
+                if ($bold) {
+                    $style = $style->bold();
+                }
+                if ($reversed) {
+                    $style = $style->reverse();
+                }
+                if ($hex !== null && !self::colorSuppressed()) {
+                    $style = $style->fg(Color::hex($hex));
+                }
 
-        return $style->resolveProfile();
+                return $style->resolveProfile();
+            },
+        );
     }
 
     /**
@@ -770,12 +797,85 @@ final readonly class Theme
             ?? (self::isRecognizedCatalogId($this->id) ? self::AVATAR_RAMPS['nocturne'] : null)
             ?? throw new InvalidArgumentException("Theme '{$this->id}' has no avatar ramp");
 
-        $style = Style::new()->faint();
-        if (!self::colorSuppressed()) {
-            $style = $style->bg(Color::hex($ramp[$slot % count($ramp)]));
+        // Keyed on the picked hue, not the slot: a cast row is a handful of
+        // ramp slots, so the graph stays tiny while the per-member crc32
+        // slotting law at the call site is untouched.
+        $hex = $ramp[$slot % count($ramp)];
+
+        return self::styleMemo('avatar|' . $hex, function () use ($hex): Style {
+            $style = Style::new()->faint();
+            if (!self::colorSuppressed()) {
+                $style = $style->bg(Color::hex($hex));
+            }
+
+            return $style->resolveProfile();
+        });
+    }
+
+    /**
+     * The memoized style graph: [scope-keyed Style cache, build counter].
+     * A by-ref static local, the same idiom {@see detectionState()} uses
+     * (a readonly class forbids default-valued static properties outright).
+     * [S-shell-032]
+     *
+     * @return array{0: array<string, Style>, 1: int}
+     */
+    private static function &styleGraphState(): array
+    {
+        static $state = [[], 0];
+
+        return $state;
+    }
+
+    /**
+     * The cache scope that invalidates every memoized graph: the ambient
+     * profile {@see Style::new()} bakes in (null resolves to TrueColor,
+     * exactly like the vendor factory) plus the colour-suppression verdict
+     * the builders consult. A {@see resetDetection()} that CHANGES the
+     * verdict lands on a different scope, so the memo can never serve a
+     * stale look across an environment move.
+     *
+     * @return non-empty-string
+     */
+    private static function styleGraphScope(): string
+    {
+        $profile = Style::defaultProfile() ?? ColorProfile::TrueColor;
+
+        return $profile->name . '|' . (self::colorSuppressed() ? 'mono' : 'color');
+    }
+
+    /**
+     * Shared graph node: build once per (scope, key) and hand back the
+     * identical immutable {@see Style} on every later call [S-shell-032].
+     */
+    private static function styleMemo(string $key, \Closure $build): Style
+    {
+        $state = &self::styleGraphState();
+        $scoped = self::styleGraphScope() . '|' . $key;
+
+        if (!isset($state[0][$scoped])) {
+            $state[1]++;
+            $state[0][$scoped] = $build();
         }
 
-        return $style->resolveProfile();
+        return $state[0][$scoped];
+    }
+
+    /** Test seam: how many style graphs have actually been built. */
+    public static function styleGraphBuilds(): int
+    {
+        return self::styleGraphState()[1];
+    }
+
+    /**
+     * Test seam mirroring {@see resetDetection()}: drop the memoized style
+     * graph and its build counter.
+     */
+    public static function resetStyleGraph(): void
+    {
+        $state = &self::styleGraphState();
+        $state = [[], 0];
+        unset($state);
     }
 
     /**

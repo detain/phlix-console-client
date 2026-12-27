@@ -2136,7 +2136,12 @@ final class App implements Model
             $flat = mb_convert_encoding($flat, 'UTF-8', 'UTF-8');
         }
         $printable = preg_replace('/\p{C}/u', '', $flat) ?? '';
-        $runes = array_slice(mb_str_split($printable), 0, self::MAX_PASTE_REPLAY_KEYS);
+        // Slice FIRST, split second [S-shell-032]: mb_substr counts
+        // codepoints (encoding pinned per the console__shell-035 law), so
+        // the full mb_str_split runs only on the ≤ MAX_PASTE_REPLAY_KEYS
+        // prefix the replay can actually use — a hostile 1 MiB chunk no
+        // longer mints a million-rune array to throw away.
+        $runes = mb_str_split(mb_substr($printable, 0, self::MAX_PASTE_REPLAY_KEYS, 'UTF-8'), 1, 'UTF-8');
 
         $cmds = [];
         foreach ($runes as $rune) {
