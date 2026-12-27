@@ -1313,6 +1313,7 @@ return [
     'player.up_next_banner_one' => '▶ À suivre : {title} · démarre dans {seconds} seconde…   n lire maintenant   q/Esc retour',
     'player.up_next_banner_many' => '▶ À suivre : {title} · démarre dans {seconds} secondes…   n lire maintenant   q/Esc retour',
     'player.resumed_from' => '   ↺ Reprise depuis {position} · o pour recommencer',
+    'player.buffering' => '   ⏳ Mise en mémoire tampon…',
     // ---- PlaylistDetail screen (S-screens-23d, finding screens-003) ---------------------------------------------------------
     'playlist_detail.hint' => 'q/Esc  retour      ↑↓  naviguer      ↵  ouvrir      a  ajouter      r  retirer',
     'playlist_detail.error_hint' => 'r  réessayer      q/Esc  retour',

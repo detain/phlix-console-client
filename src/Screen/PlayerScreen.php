@@ -48,6 +48,7 @@ use Phlix\Console\Msg\ResumeInfoMsg;
 use Phlix\Console\Msg\SleepTimerFireMsg;
 use Phlix\Console\Msg\SleepTimerTickMsg;
 use Phlix\Console\Msg\SessionStartedMsg;
+use Phlix\Console\Msg\StallProbeMsg;
 use Phlix\Console\Msg\StreamLimitExceededMsg;
 use Phlix\Console\Msg\SiblingsLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
@@ -165,6 +166,31 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     private const RESUME_HINT_WINDOW = 45.0;
     /** Minimum display cells the status row keeps for the title [S-playback-054]. */
     private const STATUS_TITLE_FLOOR = 8;
+    /**
+     * Seconds the playhead must stand still (with play requested) before the
+     * status row says 'Buffering' [finding console-playback-039,
+     * S-playback-032]. ~3s: long enough that a normal seek settle never
+     * reads as a stall, short enough that a network wedge announces itself
+     * before the viewer reaches for the keyboard.
+     */
+    private const STALL_THRESHOLD_SECONDS = 3.0;
+    /**
+     * Seconds between stall-watch samples [finding console-playback-039,
+     * S-playback-032]. The frame pump is self-sustaining only while the
+     * inner advances, so a stalled stream leaves no ticks to sample; this
+     * heartbeat is the clock the watch rides when the pump is dead.
+     */
+    private const STALL_PROBE_INTERVAL = 1.0;
+    /**
+     * How far short of the declared duration a frozen playhead may sit and
+     * still count as a clean end rather than a stall [finding
+     * console-playback-039, S-playback-032]. A real end lands within a frame
+     * of the length the stream promised; a mid-playback network wedge stops
+     * where its read-ahead buffer drains — tens of seconds short. The
+     * tolerance absorbs that one-frame rounding so a finished title never
+     * reads as 'Buffering'.
+     */
+    private const STALL_END_TOLERANCE = 1.0;
     /** Fraction of duration past which a session is considered complete. */
     private const COMPLETE_THRESHOLD = 0.95;
 
@@ -381,6 +407,47 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
      * @var \Closure(): float
      */
     private \Closure $signedUrlNow;
+    /**
+     * Playhead position at the last observed advance — the anchor the stall
+     * watch compares the CURRENT position against [finding
+     * console-playback-039, S-playback-032]. Null while the watch is parked
+     * (paused player, clean end of stream, or no inner yet): the next
+     * sample re-anchors instead of accusing the wait.
+     */
+    private ?float $stallAnchorPosition = null;
+    /**
+     * Wall-clock seconds behind {@see $stallAnchorPosition} — where the
+     * frozen playhead was last seen moving [finding console-playback-039,
+     * S-playback-032].
+     */
+    private ?float $stallAnchorTime = null;
+    /**
+     * The stall verdict surfaced to the status row: true from the moment
+     * the playhead has stood still for {@see STALL_THRESHOLD_SECONDS} with
+     * play requested, until the next observed advance [finding
+     * console-playback-039, S-playback-032].
+     */
+    private bool $stallBuffering = false;
+    /**
+     * Clock seam for the stall watch: production reads wall time, tests
+     * fast-forward it (the {@see $transcodePollNow} seam idiom) [finding
+     * console-playback-039, S-playback-032].
+     *
+     * @var \Closure(): float
+     */
+    private \Closure $stallNow;
+    /**
+     * Single-slot "a probe tick is in flight" latch SHARED by reference
+     * across every clone of this screen (the {@see $watchState}
+     * \ArrayObject idiom): the frame-pump rebuilds each run their own
+     * onReady, and a second concurrent chain would double-sample the watch.
+     * Set when a probe is armed, cleared by the probe handler that consumes
+     * it; the central tornDown guard ends the chain without a clear — the
+     * screen is dead and nothing re-arms after it.
+     *
+     * @var \ArrayObject<int, bool>
+     */
+    private \ArrayObject $stallProbePending;
     /**
      * The first prepare-failure sentence that armed the transcode fallback.
      * Rendered alongside the fallback state, and folded ahead of the final
@@ -626,6 +693,8 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         $this->sleepTimer = new SleepTimer();
         $this->transcodePollNow = static fn (): float => microtime(true);
         $this->signedUrlNow = static fn (): float => microtime(true);
+        $this->stallNow = static fn (): float => microtime(true);
+        $this->stallProbePending = new \ArrayObject([false]);
         $this->syncPlayStatus = Lang::t('syncplay.status_not_in_group');
         $this->initSyncPlay();
     }
@@ -1058,6 +1127,9 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
         if ($msg instanceof ProgressTickMsg) {
             return $this->onProgressTick();
+        }
+        if ($msg instanceof StallProbeMsg) {
+            return $this->onStallProbe();
         }
         if ($msg instanceof SleepTimerTickMsg) {
             return $this->onSleepTimerTick($msg);
@@ -2491,6 +2563,16 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // only schedules a timer; the frame pump follows).
         $cmds = array_values(array_filter([$deferred, $tick], static fn (?\Closure $c): bool => $c !== null));
 
+        // The stall watch begins with the picture [finding
+        // console-playback-039, S-playback-032]: sample the (possibly
+        // re-seeked / resumed) playhead so the anchor is fresh, and keep
+        // exactly ONE probe chain alive — a quality switch re-enters here
+        // while the previous chain's sample is still in flight.
+        $this->sampleStall($next);
+        if (!$this->stallProbePending[0]) {
+            $cmds[] = $this->armStallProbe();
+        }
+
         // Open a playback session only the first time a player becomes ready; a
         // quality switch reuses the live session rather than spawning a duplicate.
         // Guarded on the SYNCHRONOUS $sessionRequested flag, not the async
@@ -2834,6 +2916,10 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $next = clone $this;
         $next->inner = $seeked;
+        // A scrub MOVES the playhead: re-anchor the stall watch immediately
+        // so the row clears on the gesture instead of up to a probe later
+        // [finding console-playback-039, S-playback-032].
+        $this->sampleStall($next);
 
         // Lazy trickplay fetch on first scrub — not on every render or on
         // init, and only behind the terminal graphics capability: a cell-text
@@ -2894,6 +2980,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
 
         $next = clone $this;
         $next->inner = $nextInner;
+        // Position-vs-walltime stall watch: every pump tick samples the
+        // playhead, so a live stream re-anchors continuously and the row
+        // can only appear once ~STALL_THRESHOLD_SECONDS of ticks have
+        // carried it nowhere [finding console-playback-039, S-playback-032].
+        $this->sampleStall($next);
 
         // The episode just ended → start the up-next countdown if there's a next one.
         // completeSession must be called BEFORE endSession, exactly as in the natural-end path.
@@ -2924,6 +3015,95 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         }
 
         return [$next, $cmd];
+    }
+
+    // ---- stall watch (finding console-playback-039, S-playback-032) ----
+
+    /**
+     * Sample the position-vs-walltime stall watch onto a freshly cloned
+     * screen, mutating it in place (the clone-mutate idiom — the caller
+     * owns $screen).
+     *
+     * The law: with play REQUESTED, a playhead that has not advanced for
+     * {@see STALL_THRESHOLD_SECONDS} renders a 'Buffering' row until the
+     * next observed advance. Two freezes are deliberately excluded —
+     * a deliberate PAUSE (the viewer asked for the still frame) and a CLEAN
+     * end of stream (the playhead reached the length it promised, or the
+     * length was never known and nothing distinguishes an end from a wedge
+     * — the honest answer is silence). A stream that stalls MID-playback is
+     * exactly the case the vendored decoder cannot tell apart from an end
+     * (its bounded fill answers null for both): its playhead stops short of
+     * the declared duration, and that gap is the evidence this watch reads.
+     */
+    private function sampleStall(self $screen): void
+    {
+        $inner = $screen->inner;
+        if ($inner === null) {
+            return;
+        }
+
+        // Parked states: pause and clean end. Clear any open verdict so a
+        // resume (or a late sample after the end fold) re-anchors fresh.
+        $duration = $inner->duration();
+        $position = $inner->position();
+        if (
+            $inner->paused
+            || ($inner->ended && ($duration <= 0.0 || $position >= $duration - self::STALL_END_TOLERANCE))
+        ) {
+            $screen->stallAnchorPosition = null;
+            $screen->stallAnchorTime = null;
+            $screen->stallBuffering = false;
+
+            return;
+        }
+
+        // Any playhead MOVE (first sample included) re-anchors and clears
+        // the row — including a backwards seek: the stall signature is the
+        // SAME position across samples, not a lower one.
+        if ($screen->stallAnchorPosition === null || $position !== $screen->stallAnchorPosition) {
+            $screen->stallAnchorPosition = $position;
+            $screen->stallAnchorTime = ($this->stallNow)();
+            $screen->stallBuffering = false;
+
+            return;
+        }
+
+        // Frozen playhead, play requested: the anchor is the last observed
+        // advance — the row speaks once the freeze outlives the threshold.
+        if (
+            !$screen->stallBuffering
+            && ($this->stallNow)() - $screen->stallAnchorTime >= self::STALL_THRESHOLD_SECONDS
+        ) {
+            $screen->stallBuffering = true;
+        }
+    }
+
+    /**
+     * The 1 Hz stall-watch heartbeat [finding console-playback-039,
+     * S-playback-032]: the frame pump dies the moment the inner stops
+     * advancing (pause, end, stalled-decode end), so without this probe the
+     * watch would freeze WITH the picture and never see the threshold
+     * cross. Each probe samples and re-arms; the central tornDown guard is
+     * the chain's end, and the shared in-flight latch keeps a quality-
+     * switch onReady from spawning a second concurrent chain.
+     *
+     * @return array{self, ?\Closure}
+     */
+    private function onStallProbe(): array
+    {
+        $next = clone $this;
+        $this->stallProbePending[0] = false;
+        $this->sampleStall($next);
+
+        return [$next, $this->armStallProbe()];
+    }
+
+    /** Arm the next stall-watch sample (and mark it in flight). */
+    private function armStallProbe(): \Closure
+    {
+        $this->stallProbePending[0] = true;
+
+        return Cmd::tick(self::STALL_PROBE_INTERVAL, static fn (): Msg => new StallProbeMsg());
     }
 
     // ---- decode-failure re-mint ladder ----------------------------------
@@ -4050,6 +4230,11 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
                 break;
         }
 
+        // The commanded transport change moves (or parks) the playhead:
+        // sample so a remote resume re-anchors the stall watch without
+        // waiting a probe [finding console-playback-039, S-playback-032].
+        $this->sampleStall($next);
+
         return [$next, $cmd];
     }
 
@@ -4330,8 +4515,15 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
         // geometry moved perform zero `Lang::t` lookups (finding
         // phlix-console-playback-044). Every input composeStatusLine() reads is
         // enumerated below — the key IS that function's argument list.
-        // A live resume hint wins over the skip prompt (resume usually clears the intro).
-        $prompt = $this->resumeHint($inner) ?? $this->skipPrompt($inner);
+        // The stall row outranks every contextual prompt [finding
+        // console-playback-039, S-playback-032]: a frozen picture is the
+        // louder truth. The Lang::t spend rides the buffering branch only
+        // — the zero-lookup law for normal ticks (finding
+        // phlix-console-playback-044) is untouched. A live resume hint then
+        // wins over the skip prompt (resume usually clears the intro).
+        $prompt = $this->stallBuffering
+            ? Lang::t('player.buffering')
+            : ($this->resumeHint($inner) ?? $this->skipPrompt($inner));
         $next = $this->nextItem();
 
         $key = implode('|', [
@@ -4587,6 +4779,12 @@ final class PlayerScreen implements Model, Teardownable, CapturesSlash, Themed, 
     public function isPlaying(): bool
     {
         return $this->inner !== null && !$this->inner->paused;
+    }
+
+    /** The stall verdict driving the 'Buffering' status row [finding console-playback-039, S-playback-032]. */
+    public function isBuffering(): bool
+    {
+        return $this->stallBuffering;
     }
 
     public function position(): float

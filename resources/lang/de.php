@@ -1312,6 +1312,7 @@ return [
     'player.up_next_banner_one' => '▶ Als Nächstes: {title} · startet in {seconds} Sekunde…   n jetzt abspielen   q/Esc zurück',
     'player.up_next_banner_many' => '▶ Als Nächstes: {title} · startet in {seconds} Sekunden…   n jetzt abspielen   q/Esc zurück',
     'player.resumed_from' => '   ↺ Fortgesetzt ab {position} · o von vorn starten',
+    'player.buffering' => '   ⏳ Puffern…',
     // ---- PlaylistDetail screen (S-screens-23d, finding screens-003) ---------------------------------------------------------
     'playlist_detail.hint' => 'q/Esc  zurück      ↑↓  navigieren      ↵  öffnen      a  hinzufügen      r  entfernen',
     'playlist_detail.error_hint' => 'r  erneut versuchen      q/Esc  zurück',

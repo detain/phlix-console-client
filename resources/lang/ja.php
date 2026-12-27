@@ -1312,6 +1312,7 @@ return [
     'player.up_next_banner_one' => '▶ 次回: {title} · {seconds} 秒後に開始…   n 今すぐ再生   q/Esc 戻る',
     'player.up_next_banner_many' => '▶ 次回: {title} · {seconds} 秒後に開始…   n 今すぐ再生   q/Esc 戻る',
     'player.resumed_from' => '   ↺ {position} から再開 · o で最初から',
+    'player.buffering' => '   ⏳ バッファリング…',
     // ---- PlaylistDetail screen (S-screens-23d, finding screens-003) ---------------------------------------------------------
     'playlist_detail.hint' => 'q/Esc  戻る      ↑↓  移動      ↵  開く      a  追加      r  削除',
     'playlist_detail.error_hint' => 'r  再試行      q/Esc  戻る',

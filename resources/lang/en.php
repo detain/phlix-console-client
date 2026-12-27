@@ -1359,6 +1359,7 @@ return [
     'player.up_next_banner_one' => '▶ Up next: {title} · starting in {seconds} second…   n play now   q/Esc back',
     'player.up_next_banner_many' => '▶ Up next: {title} · starting in {seconds} seconds…   n play now   q/Esc back',
     'player.resumed_from' => '   ↺ Resumed from {position} · o start over',
+    'player.buffering' => '   ⏳ Buffering…',
     // ---- PlaylistDetail screen (S-screens-23d, finding screens-003) ---------------------------------------------------------
     'playlist_detail.hint' => 'q/Esc  back      ↑↓  navigate      ↵  open      a  add      r  remove',
     'playlist_detail.error_hint' => 'r  retry      q/Esc  back',

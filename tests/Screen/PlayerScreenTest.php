@@ -33,6 +33,7 @@ use Phlix\Console\Msg\SessionExpiredMsg;
 use Phlix\Console\Msg\SessionStartedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Msg\SiblingsLoadedMsg;
+use Phlix\Console\Msg\StallProbeMsg;
 use Phlix\Console\Msg\StreamLimitExceededMsg;
 use Phlix\Console\Msg\SyncPlayGroupsLoadedMsg;
 use Phlix\Console\Msg\TranscodePollMsg;
@@ -1008,6 +1009,85 @@ final class PlayerScreenTest extends TestCase
 
         self::assertTrue($hidden->isChromeHidden());
         self::assertStringNotContainsString('±10s', $hidden->view(), 'transport hidden in fullscreen');
+    }
+
+    /**
+     * [finding console-playback-039, S-playback-032] a local picture that
+     * stalls while play is requested drives the 'Buffering' row, and the
+     * row clears on the next observed advance. The stall clock is scripted
+     * from the anchor onReady stamped, so the threshold math is stated in
+     * whole seconds and the test spends zero wall clock (the
+     * transcodePollDeadline seam idiom).
+     */
+    public function testAStalledLocalPictureShowsAndClearsTheBufferingRow(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+        self::assertFalse($ready->isBuffering(), 'a fresh ready player is not buffering');
+
+        // Script the stall watch: no VideoTickMsg is ever fed, so the fake
+        // playhead stands still at 0.0 — the exact signature of a stalled
+        // mid-playback stream (the vendored bounded fill reads the wedge as
+        // end-of-stream and stops advancing the position).
+        $anchor = (function (): float {
+            return $this->stallAnchorTime;
+        })->call($ready);
+        self::assertIsFloat($anchor, 'onReady anchors the stall watch when the picture starts');
+        $now = $anchor;
+        $seam = static function () use (&$now): float {
+            return $now;
+        };
+        (function (\Closure $seam): void {
+            $this->stallNow = $seam;
+        })->call($ready, $seam);
+
+        $screen = $ready;
+        for ($second = 1; $second <= 2; $second++) {
+            $now = $anchor + (float) $second;
+            [$screen, $cmd] = $screen->update(new StallProbeMsg());
+            self::assertNotNull($cmd, 'each probe re-arms the watch — the pump is dead on a stall');
+            self::assertFalse($screen->isBuffering(), 'a ' . $second . 's freeze is under the 3s threshold');
+            self::assertStringNotContainsString('Buffering', $screen->view());
+        }
+
+        // The freeze crosses the threshold: the row speaks.
+        $now = $anchor + 3.0;
+        [$screen, $cmd] = $screen->update(new StallProbeMsg());
+        self::assertTrue($screen->isBuffering(), 'a 3s freeze with play requested is a stall');
+        self::assertStringContainsString('Buffering', $screen->view(), 'the frozen frame is no longer bare');
+
+        // A further probe holds the verdict (no flicker).
+        $now = $anchor + 4.0;
+        [$held] = $screen->update(new StallProbeMsg());
+        self::assertTrue($held->isBuffering(), 'the row stays while the picture stays frozen');
+
+        // An advance clears it — a scrub MOVES the playhead, the honest
+        // sign the stream recovered.
+        $now = $anchor + 5.0;
+        [$cleared] = $held->update(new KeyMsg(KeyType::Right));
+        self::assertSame(10.0, $cleared->position(), 'the seek moved the playhead');
+        self::assertFalse($cleared->isBuffering(), 'the observed advance clears the stall verdict');
+        self::assertStringNotContainsString('Buffering', $cleared->view(), 'the row is gone');
+    }
+
+    /**
+     * [finding console-playback-039, S-playback-032] a deliberate pause is
+     * NOT a stall: the viewer asked for the still frame, so the watch parks
+     * and the 'Buffering' row must never appear no matter how long the
+     * pause lasts.
+     */
+    public function testADeliberatePauseNeverReadsAsBuffering(): void
+    {
+        $ready = $this->ready($this->screen()[0]);
+        [$paused] = $ready->update(new KeyMsg(KeyType::Space));
+        self::assertFalse($paused->isPlaying(), 'Space parks the playhead');
+
+        $screen = $paused;
+        for ($tick = 0; $tick < 6; $tick++) {
+            [$screen] = $screen->update(new StallProbeMsg());
+        }
+
+        self::assertFalse($screen->isBuffering(), 'a paused player is a parked watch, not a stall');
+        self::assertStringNotContainsString('Buffering', $screen->view());
     }
 
     /**
