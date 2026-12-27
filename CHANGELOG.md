@@ -11,6 +11,15 @@ text carries the user-visible effect first; ids stay in the bullets or the headi
 
 ## [Unreleased]
 
+### Added — the shared promise harness is now guarded against private re-copies (phlix-console-client__screens::S-screens-005 [console-screens-005]) — 2026-12-27
+
+The test suite's one shared `await()` keeps its single-source law: any test file that re-grows a private copy of it, and any quiet edit of the harness's settle/timeout body, now reddens the build on sight instead of letting a hung promise hide as a silent null again.
+
+- **Why:** [finding console-screens-005] the seat's extract-and-sweep half was already on HEAD: `17f2f1d` (S-api-013) minted `tests/Support/PromiseHarness.php` and retired all 108 drifted `await()` copies — the `function await` census over `tests/` is zero, and the acceptance's reject-capture clause holds (a rejecting future surfaces as the Throwable through `hAwait`/`hReject` or is thrown through `hResolve`, and a never-settling promise fails with the timeout it tripped). The seat's permanent half was missing: no guard pinned the shared body hash and nothing reddened on a new private-variant definition — and since PHP lets a class re-declare a trait method, the next private `await()` copy would silently SHADOW the harness and revive the null-on-timeout drift class without reddening a single existing test.
+- **What:** `tests/Unit/Support/PromiseHarnessGuardTest.php`, five legs. The body pin: the harness's seven members hash (visibility + signature + body tokens, comments and whitespace stripped — the same normalization `ScreenConcernSingleSourceTest` pins families with) and the seven 12-hex keys are pinned, rotated only from a measured walker run. The census pin: no other `.php` under `tests/` may define any family name — the retired `await()`/`awaitPromise()` plus every live harness member — with a 450-file non-vacuity floor over the 502-file tree. The planted-copy control: the scanner convicts a planted private `await()`/`hResolve()` pair. The behavioural acceptance, mutation-proved in both directions: a planted rejecting future surfaces loudly (returned Throwable, thrown Throwable, `hReject`), and a never-settling promise fails with 'never settled' instead of nulling out.
+- **Also:** `AdminDeadlineTest::runLoop()` stays sanctioned — it drives a bounded spin a leg deliberately asserts against, not a promise to its settle, so it is not a family member. No `src/` change, no new catalog keys, no dependency change. `CHANGELOG.md` sits outside the seat's declared Files list, following this repo's landing practice.
+
+
 ### Fixed — a download you started then navigated away from no longer dead-keys 'd' on return (phlix-console-client__screens::S-screens-011 [console-screens-012]) — 2026-12-27
 
 Press `d` on a title to download it, then move to another screen before it finishes: when you come back, `d` works again and the stale "Download in progress" line is gone, instead of the item looking stuck forever.
