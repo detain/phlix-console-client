@@ -31,17 +31,17 @@ What it does once connected:
   [Screens section](docs/clients/console.md#screens)), and a **full admin
   client** for server upkeep.
 
-The command palette is the one keypress to all of it — **Search**, **Home**,
-**Settings**, **Keyboard shortcuts**, **Watch History**, **Favorites**, **Photos**,
-**Books**, **Audiobooks**, **Music Artists**, **Music Albums**, **Recommendations**,
-**Playlists**, **Collections**, **Servers**,
-**Shared With Me**, **Invite Links**, **Federation Shares**,
-**Device Sessions**,
-**Show metrics** / **Hide metrics**, **Stats** and **Admin** (admins only —
-Stats reads the admin stats API),
-**Resume playback** / **Pause playback** / **Stop playback** (while a
-music or audiobook session is live), **Next track** / **Previous track** (while
-a music session is live), **Sign out** and **Quit** — plus a
+The command palette is the one keypress to all of it. Screens: **Search**,
+**Home**, **Settings**, **Keyboard shortcuts**, **Watch History**,
+**Favorites**, **Photos**, **Books**, **Audiobooks**, **Music Artists**,
+**Music Albums**, **Recommendations**, **Playlists**, **Collections**,
+**Servers**, **Shared With Me**, **Invite Links**, **Federation Shares**,
+**Device Sessions**, **Stats** and **Admin** (admins only — Stats reads the
+admin stats API). Metrics and playback ride along: **Show metrics** /
+**Hide metrics** drive the diagnostic HUD, while **Resume playback** /
+**Pause playback** / **Stop playback** answer when a music or audiobook
+session is live and **Next track** / **Previous track** when a music
+session is live. To leave: **Sign out** and **Quit** — plus a
 **Go to <library>** jump per library.
 
 ![The console rendering the same screen in every mode](docs/images/modes.gif)
@@ -88,12 +88,12 @@ Issues and questions:
   [install on Linux](https://detain.github.io/phlix-docs/install/linux)
   (Docker, Windows and macOS variants there too).
 - **PHP ≥ 8.3** with the five extensions this package's own `composer.json`
-  require block names — `ext-gd` (image decode), `ext-mbstring` (multibyte
+  require block names: `ext-gd` (image decode), `ext-mbstring` (multibyte
   text width — src/ and sugar-image), `ext-intl` (sugar-core), `ext-json`
   (required by workerman; bundled in PHP ≥ 8.0) and `ext-pcntl` (the
   exit-signal teardown that stops ffplay/ffmpeg children on `kill` or a
-  closed terminal, plus Ctrl-Z suspend) — plus `ext-ffi`, which composer
-  enforces **transitively** rather than at the root: `sugarcraft/sugar-pty`
+  closed terminal, plus Ctrl-Z suspend). `ext-ffi` rides on top: composer
+  enforces it **transitively** rather than at the root — `sugarcraft/sugar-pty`
   requires it, so a lean PHP build still hard-fails `composer install` at
   the platform check.
 - `ext-ffi` is the fast path for terminal control, not a boot precondition.
@@ -124,20 +124,20 @@ Issues and questions:
 
 ## Install
 
-Step 0 before either route below: **You need PHP 8.3+ with `ext-gd`,
+Step 0 before either route below: **you need PHP 8.3+ with `ext-gd`,
 `ext-mbstring`, `ext-intl`, `ext-json` and `ext-pcntl` installed — the five
 this package's `composer.json` require block names — plus `ext-ffi`**, which
-composer enforces transitively via sugar-pty (and `ext-curl` for the
+composer enforces transitively via sugar-pty. Add `ext-curl` for the
 `doctor` / `run --selftest` reachability probes and `watch`'s hub
-relay-token mint). The full list with reasons sits in
+relay-token mint. The full list with reasons sits in
 [Requirements](#requirements) above. The published PHAR ships no
-extension preflight (the baked box check is disabled in `box.json`; composer's
-PHP-version `platform_check.php` still ships inside it and enforces the 8.3
-floor), so a missing extension surfaces as a runtime failure of the feature that needs it
-rather than a refusal to start — raw mode is plain `stty` and sugar-pty's
-termios ladder falls back to `SttyTermios`, so a missing `ext-ffi` costs the
-FFI fast path, not the boot; see
-[Troubleshooting](docs/clients/console.md#troubleshooting) in the manual.
+extension preflight: the baked box check is disabled in `box.json`, while
+composer's PHP-version `platform_check.php` still ships inside it and
+enforces the 8.3 floor. A missing extension therefore surfaces as a runtime
+failure of the feature that needs it rather than a refusal to start. Raw
+mode is plain `stty`, and sugar-pty's termios ladder falls back to
+`SttyTermios` — a missing `ext-ffi` costs the FFI fast path, not the boot;
+see [Troubleshooting](docs/clients/console.md#troubleshooting) in the manual.
 
 ### PHAR (end user)
 
@@ -187,28 +187,28 @@ named in `SHA256SUMS` **in the current directory**, so running it after `chmod`
 with "No such file") while the unverified PHAR is already installed.
 
 **Requirements for PHAR:**
-- PHP ≥ 8.3 with `ext-gd`, `ext-mbstring`, `ext-intl`, `ext-ffi`, `ext-json`
-  (the PHAR ships no extension preflight — box's baked extension check is
-  disabled in `box.json` so the runtime `function_exists()` guards stay
-  reachable — so these are on you (composer's PHP-version `platform_check.php`
-  still ships inside the PHAR and enforces the 8.3 floor); add
-  `ext-curl` for the `doctor` / `run --selftest` reachability probes and
-  `watch`'s hub relay-token mint). `ext-pcntl` is composer-enforced (soft
-  only in PHAR): without it the PHAR still runs, minus the exit-signal
-  teardown and Ctrl-Z suspend. `posix` is optional (Ctrl-Z suspend wants it
-  too)
+- PHP ≥ 8.3 with `ext-gd`, `ext-mbstring`, `ext-intl`, `ext-ffi`, `ext-json` —
+  the PHAR ships no extension preflight, so these five are on you: box's
+  baked extension check is disabled in `box.json` so the runtime
+  `function_exists()` guards stay reachable, while composer's PHP-version
+  `platform_check.php` still ships inside the PHAR and enforces the 8.3
+  floor. Add `ext-curl` for the `doctor` / `run --selftest` reachability
+  probes and `watch`'s hub relay-token mint.
+- `ext-pcntl` is composer-enforced (soft only in PHAR): without it the PHAR
+  still runs, minus the exit-signal teardown and Ctrl-Z suspend.
+- `posix` is optional (Ctrl-Z suspend wants it too).
 - A terminal with sixel/kitty/iTerm2 support (or use `--mode=halfblock` as fallback)
 - ffmpeg + ffprobe (for video frame grabs)
 - ffplay or mpv (audio playback — video, music, audiobooks)
 
-To build your own PHAR from source (`scripts/build-phar.sh` resolves the `box`
-binary from `PATH`, falling back to a version-tagged release download pinned to
-`BOX_PHAR_URL` (box 4.7.1) and gated by a `BOX_PHAR_SHA256` digest check before
-the binary ever runs, so no separate box install step is needed; `humbug/box`
-is deliberately *not* a composer dependency — the former `require-dev` entry
-was retired because box 4.7.x's `replace` of symfony/polyfill-php80
-double-claims the root dedupe entry and made every dev-inclusive
-`composer install` fail):
+To build your own PHAR from source, run `scripts/build-phar.sh`. It resolves
+the `box` binary from `PATH`, falling back to a version-tagged release
+download pinned to `BOX_PHAR_URL` (box 4.7.1) and gated by a
+`BOX_PHAR_SHA256` digest check before the binary ever runs, so no separate
+box install step is needed. `humbug/box` is deliberately *not* a composer
+dependency: the former `require-dev` entry was retired because box 4.7.x's
+`replace` of symfony/polyfill-php80 double-claims the root dedupe entry and
+made every dev-inclusive `composer install` fail:
 
 ```sh
 composer install
@@ -321,12 +321,17 @@ capability-gated: `←`/`→` step ±10 s (`Shift`+arrow: ±60 s) when the devic
 exposes its playback position (Chromecast and DLNA do; AirPlay and Roku don't —
 there the arrows stay inert and the on-screen hint omits them).
 
-**Music** — an album list → a track table; `↵` plays a track (`Space` pause,
-`n`/`p` next/previous). **Audiobooks** — a list → a chapter table; `↵` plays a
-chapter, `r` resumes from your saved spot, `Space` pauses (progress is saved
-back). **Books** — a cover grid → a detail screen with a copyable download URL.
-**Photos** — album covers (by date) → an album's thumbnails → a fullscreen photo
-(`←`/`→` prev/next, `i` EXIF panel, `s` slideshow).
+**Music** — an album list (Album · Artist · Year · Tracks) → a track table;
+`↵` **direct-plays** a track through ffplay/mpv (`Space` pause, `n`/`p`
+next/previous); with no server cover art the list goes text-forward.
+**Audiobooks** — a list (Title · Author · Narrator · Duration) → a chapter
+table; `↵` plays a chapter, `r` resumes from your saved spot, `Space` pauses,
+and your progress is saved back to the server (also text-forward). **Books** —
+a virtualized cover grid (lazy covers) → a detail screen with the cover,
+metadata and a copyable download URL (there is no in-terminal reader).
+**Photos** — album covers (by date) → an album's thumbnail grid → a fullscreen
+photo (`←`/`→` prev/next, `i` EXIF panel, `s` slideshow); thumbnails and full
+images render directly from signed URLs.
 
 ### Render diagnostics
 
@@ -361,25 +366,25 @@ PHLIX_HUB_URL=https://hub.example PHLIX_HUB_SERVER_ID=srv-7 \
 PHLIX_HUB_TOKEN="$TOKEN" bin/phlix watch --once --timeout 60
 ```
 
-`watch` connects to the hub's SyncPlay relay (`ws(s)://{hub}:8804/syncplay/{server_id}`)
-and prints the play request the TUI would open (the interactive `phlix run` is the
-playback surface). Four environment
-variables drive it — `PHLIX_HUB_URL`, `PHLIX_HUB_SERVER_ID`, `PHLIX_HUB_TOKEN` (a hub
-user access token, exchanged for a relay token on each connect) and `PHLIX_RELAY_TOKEN`
-(a ready-made relay token; skips minting) — each overridden by its flag (`--hub`,
-`--server-id`). The `--server-id` value is the
-hub's own identifier for your server — assigned when the server pairs with the
-hub; `GET /api/v1/me/servers` on the hub lists the ids of the servers on your
-account (the My Servers view in the hub web portal lists the same ids), and
-`watch` mints its short-lived relay token against `POST /api/v1/me/servers/{id}/relay-token`.
-For the two token values prefer the
-environment or `--hub-token-stdin` / `--relay-token-stdin`: literal argv secrets are
-world-readable via `ps(1)`, so the literal `--hub-token` / `--relay-token` flags were
-removed and now exit 2 with a migration hint. `--once` waits for a single play command
-and exits, giving up after `--timeout`
-seconds (default 30). Exit codes: 0 = a command was received and printed, 1 = the run ended
-without one (the connection failed, or a `--once` wait timed out), 2 = usage
-error (bad flag or value).
+`watch` connects to the hub's SyncPlay relay
+(`ws(s)://{hub}:8804/syncplay/{server_id}`) and prints the play request the
+TUI would open — the interactive `phlix run` is the playback surface. Four
+environment variables drive it: `PHLIX_HUB_URL`, `PHLIX_HUB_SERVER_ID`,
+`PHLIX_HUB_TOKEN` (a hub user access token, exchanged for a relay token on
+each connect) and `PHLIX_RELAY_TOKEN` (a ready-made relay token; skips
+minting). Each is overridden by its flag (`--hub`, `--server-id`). The
+`--server-id` value is the hub's own identifier for your server, assigned
+when the server pairs with the hub. `GET /api/v1/me/servers` on the hub
+lists the ids of the servers on your account (the My Servers view in the hub
+web portal lists the same ids), and `watch` mints its short-lived relay
+token against `POST /api/v1/me/servers/{id}/relay-token`. For the two token
+values prefer the environment or `--hub-token-stdin` / `--relay-token-stdin`:
+literal argv secrets are world-readable via `ps(1)`, so the literal
+`--hub-token` / `--relay-token` flags were removed and now exit 2 with a
+migration hint. `--once` waits for a single play command and exits, giving
+up after `--timeout` seconds (default 30). Exit codes: 0 = a command was
+received and printed, 1 = the run ended without one (the connection failed,
+or a `--once` wait timed out), 2 = usage error (bad flag or value).
 
 ## Render modes
 
@@ -419,57 +424,47 @@ screen through every `--mode`; the stills below compare them side by side.
 > with initials-based ANSI avatars), and drill
 > **series → season → episode**, with a **breadcrumb trail** in the header.
 >
-> Press `p` to launch the **in-terminal player**: it **direct-plays**
-> the item's signed stream straight through ffmpeg — decoding HEVC/MKV/AV1 the
-> browser can't and bypassing the server transcode — with a **scrubber** (chapter
-> ticks + intro/outro skip + **trickplay** sprite thumbnails previewing while
-> you drag, where the server publishes them for the item and the terminal
-> renders pixel graphics), **resume** from
-> where you left off, **progress reporting**, **up-next** auto-advance
-> between episodes, on-demand **subtitles**,
-> and a **transcode fallback** when a file can't be direct-played.
+> Press `p` to launch the **in-terminal player**. It **direct-plays** the
+> item's signed stream straight through ffmpeg — decoding HEVC/MKV/AV1 the
+> browser can't and bypassing the server transcode. A **scrubber** carries
+> chapter ticks, intro/outro skip and **trickplay** sprite thumbnails that
+> preview while you drag, where the server publishes them for the item and
+> the terminal renders pixel graphics. It also ships **resume** from where
+> you left off, **progress reporting**, **up-next** auto-advance between
+> episodes, on-demand **subtitles**, and a **transcode fallback** when a
+> file can't be direct-played.
 >
 > Also shipped: **global search** (`/` → a debounced query over a
 > virtualized poster grid of `/media?search=` results), a **command palette**
 > (Ctrl-K or `:` → fuzzy-ranked actions) — both once you're signed in (until
-> then the keys type as characters) — and **toasts**
-> — transient top-right notifications that surface errors
-> which used to fail silently. The palette has since grown into the client's
-> universal navigator, registered screen-by-screen in `src/App.php` — its full
-> action list is stated once, in the command-palette paragraph at the top of this
-> file, and the manual's [Screens](docs/clients/console.md#screens) section maps
-> what each action opens.
+> then the keys type as characters) — and **toasts**, transient top-right
+> notifications that surface errors which used to fail silently. The palette
+> has since grown into the client's universal navigator, registered
+> screen-by-screen in `src/App.php`; its full action list is stated once, in
+> the command-palette paragraph at the top of this file, and the manual's
+> [Screens](docs/clients/console.md#screens) section maps what each action
+> opens.
 >
 > **Every library type is browsable**, and audio + photos are fully usable —
-> opening a library now routes to a browser built for its type:
+> opening a library now routes to a browser built for its type. Each
+> browser's columns, keys and quirks are stated once, in the Music /
+> Audiobooks / Books / Photos lines under [Run it](#run-it).
 >
-> - **Music** — an album list (Album · Artist · Year · Tracks) → a track table;
->   Enter **direct-plays** the audio through ffplay/mpv, with `Space` pause and
->   `n`/`p` for the next/previous track. (No server cover art → text-forward.)
-> - **Books** — a virtualized cover grid (lazy covers) → a detail screen with the
->   cover, metadata, and a copyable **download URL** (there is no in-terminal
->   reader).
-> - **Audiobooks** — a list (Title · Author · Narrator · Duration) → a chapter
->   table; Enter plays a chapter, `r` **resumes** from your saved position, `Space`
->   pauses, and your **progress is saved back to the server**. (Text-forward.)
-> - **Photos** — a grid of album covers (by date) → an album's thumbnail grid → a
->   **fullscreen photo** (`←`/`→` prev/next) with an **EXIF panel** (`i`) and an
->   auto-advancing **slideshow** (`s`). Thumbnails and full images render directly
->   from signed URLs.
->
-> **Theming, settings, and polish**: three built-in themes —
-> **Nocturne** (default), **Daylight**, and **Midnight** — plus a **Settings**
-> screen (reachable from the command palette) for picking the theme and the
+> **Theming, settings, and polish**: three built-in themes — **Nocturne**
+> (default), **Daylight**, and **Midnight** — plus a **Settings** screen
+> (reachable from the command palette) for picking the theme and the
 > photo-slideshow interval, applied live. `NO_COLOR` is honoured: colour
-> drops out everywhere while bold/faint/reverse structure stays; a `TERM`
+> drops out everywhere while bold/faint/reverse structure stays. A `TERM`
 > that cannot address a screen — `dumb` or ncurses' `unknown` — makes `phlix
-> run` refuse (an unset or empty `TERM` instead boots colorless on the
-> vendor CP-10 colorless floor, decoration intact), with the fix spelled out
-> ([Accessibility and basic terminals](docs/clients/console.md#accessibility-and-basic-terminals)). A persistent **Now-Playing bar** spans
-> every screen so music and audiobook audio keeps playing (and stays controllable)
-> as you navigate; the palette also toggles a diagnostic **metrics HUD** overlay
-> and (for admin accounts) opens a read-only **Stats** screen, and lists load behind **animated shimmer
-> skeletons**.
+> run` refuse; an unset or empty `TERM` instead boots colorless on the
+> vendor CP-10 colorless floor, decoration intact. The fix is spelled out
+> in the manual's
+> [Accessibility and basic terminals](docs/clients/console.md#accessibility-and-basic-terminals).
+> A persistent **Now-Playing bar** spans every screen, so music and
+> audiobook audio keeps playing (and stays controllable) as you navigate.
+> The palette also toggles a diagnostic **metrics HUD** overlay and, for
+> admin accounts, opens a read-only **Stats** screen; lists load behind
+> **animated shimmer skeletons**.
 >
 > **Full admin parity plus casting** (the **Admin** action appears in
 > the command palette only when you're signed in as an admin). It opens an **admin
@@ -513,23 +508,23 @@ screen through every `--mode`; the stills below compare them side by side.
 >   and their subdirectories.
 >
 > **Cast** is not an admin section — press `C` on a media **detail** screen to
-> discover **Chromecast / Roku / AirPlay / DLNA** devices on the network, send the
-> item, and drive a transport overlay (pause / resume / stop). Seek is
-> capability-gated: `←`/`→` step ±10 s (`Shift`+arrow: ±60 s) wherever the device
-> exposes its playback position — Chromecast and DLNA do, AirPlay and Roku don't,
-> and there the keys simply stay inert.
+> discover **Chromecast / Roku / AirPlay / DLNA** devices on the network, send
+> the item, and drive a transport overlay. The capability-gated seek — which
+> devices expose their playback position and which stay inert — is stated
+> once, in the Cast paragraph under [Run it](#run-it).
 >
-> Also working today, inside the player: `a`, shift-`S` and shift-`C` open the
-> **track pickers** — the audio, subtitle (with an explicit Off) and chapter
-> tracks the item exposes; picking a chapter jumps to it, and picking a subtitle
-> turns the caption overlay on. `v` selects the playback **quality** of a
-> transcoded item, and `w` opens **"For You"** recommendations without leaving
-> playback. `y` opens the **SyncPlay watch group** modal — create your own
-> group or join one the server lists; while you are in a group an
-> overlay tracks the group, its member count and the sync status, and the group's
-> play / pause / seek commands drive your player in step. `z` sets an in-player
-> **sleep timer** (presets 15 / 30 / 45 / 60 / 90 / 120 min; playback pauses
-> when the countdown expires, and the last preset you used is remembered).
+> Also working today, inside the player: the **track pickers** reach the
+> audio, subtitle (with an explicit Off) and chapter tracks the item
+> exposes — picking a chapter jumps to it, and picking a subtitle turns the
+> caption overlay on. Playback **quality** of a transcoded item is
+> selectable, and **"For You"** recommendations open without leaving
+> playback. The **SyncPlay watch group** modal lets you create your own
+> group or join one the server lists; while you are in a group an overlay
+> tracks the group, its member count and the sync status, and the group's
+> play / pause / seek commands drive your player in step. An in-player
+> **sleep timer** pauses playback when a 15 / 30 / 45 / 60 / 90 / 120 min
+> preset expires, and remembers the last preset you used. The keys
+> themselves are stated once, in the "**In the player:**" line above.
 
 ## Test
 
@@ -539,30 +534,35 @@ vendor/bin/phpunit   # or: composer test
 
 The video-decode test self-skips when `ffmpeg` is unavailable; the poster test
 synthesizes its own image with `gd`, so no binary fixtures ever need to be
-downloaded. The suite does carry three vendored text fixtures:
-`tests/fixtures/server-route-manifest.json`, the byte-for-byte server route
-manifest that `tests/Unit/Api/ServerRouteManifestGateTest.php` checks every
-wire URL against, `tests/fixtures/contracts-error-codes.json`, the
-byte-for-byte `@phlix/contracts` error-code registry that
-`tests/Unit/Api/ContractsErrorCodesGateTest.php` pins the SyncPlay wire-code
-map against, and `tests/fixtures/settings-masker-fragments.json`, the vendored
-`SECRET_NAME_FRAGMENTS` list of the server's `SettingsMasker` that
-`tests/Api/Dto/Admin/ServerSettingTest.php` drift-pins the admin-settings
-secret belt against.
+downloaded. The suite does carry three vendored text fixtures, each pinned by
+its own gate:
+
+- `tests/fixtures/server-route-manifest.json` — the byte-for-byte server route
+  manifest that `tests/Unit/Api/ServerRouteManifestGateTest.php` checks every
+  wire URL against.
+- `tests/fixtures/contracts-error-codes.json` — the byte-for-byte
+  `@phlix/contracts` error-code registry that
+  `tests/Unit/Api/ContractsErrorCodesGateTest.php` pins the SyncPlay wire-code
+  map against.
+- `tests/fixtures/settings-masker-fragments.json` — the vendored
+  `SECRET_NAME_FRAGMENTS` list of the server's `SettingsMasker` that
+  `tests/Api/Dto/Admin/ServerSettingTest.php` drift-pins the admin-settings
+  secret belt against.
 
 ## Static analysis
 
 `src/` is checked with **PHPStan at level 9 of 10**, enforced in
 CI — any new type error fails the build. Config lives in `phpstan.neon`;
 `tests/` is analysed separately at level 2 via `phpstan-tests.neon`. There is
-**no baseline file and no `ignoreErrors`** in either config; the honest
-qualifier is that `src/` carries **1 inline suppressions**, all
-`@phpstan-ignore-next-line property.onlyWritten`, each on a deliberately
-write-only field (`tests/Docs/StaticAnalysisClaimsDocsTest.php` re-derives
+**no baseline file and no `ignoreErrors`** in either config. The honest
+qualifier is that `src/` carries **1 inline suppression**, a
+`@phpstan-ignore-next-line property.onlyWritten` on a deliberately
+write-only field. `tests/Docs/StaticAnalysisClaimsDocsTest.php` re-derives
 this count from the tree — plant or remove a suppression and the table must
-move with it; two former `SyncPlayModal` terminal-size rows retired when the
-opaque-frame graft made those fields read, and the SyncPlayService playback-position
-row retired once a drift-adoption read site made that field legitimately read):
+move with it. (Two former `SyncPlayModal` terminal-size rows retired when
+the opaque-frame graft made those fields read, and the SyncPlayService
+playback-position row retired once a drift-adoption read site made that
+field legitimately read.)
 
 | Site | Why it stays write-only |
 | --- | --- |

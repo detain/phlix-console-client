@@ -77,34 +77,34 @@ Now, in force since 2026-10-29:
 | package | constraint | semver tags? | only tag | tag vs current `master` | decision |
 |---|---|---|---|---|---|
 | `sugarcraft/*` — direct runtime | | | | | |
-| sugar-async | dev-master | no | candy-async-final | diverged, −4 | keep dev-master (no usable tag) |
-| sugar-core | dev-master | no | candy-core-final | diverged, −12 | keep dev-master (no usable tag) |
-| sugar-focus | dev-master | no | candy-focus-final | diverged, −5 | keep dev-master (no usable tag) |
-| sugar-forms | dev-master | no | candy-forms-final | diverged, −27 | keep dev-master (no usable tag) |
-| sugar-fuzzy | dev-master | no | candy-fuzzy-final | diverged, −4 | keep dev-master (no usable tag) |
-| sugar-quickpick | dev-master | no | candy-hermit-final | diverged, −11 | keep dev-master (no usable tag) |
-| sugar-image | dev-master | no | candy-mosaic-final | diverged, −85 | keep dev-master (no usable tag) |
-| sugar-colorprofile | dev-master | no | candy-palette-final | diverged, −12 | keep dev-master (no usable tag) |
-| sugar-markdown | dev-master | no | candy-shine-final | diverged, −10 | keep dev-master (no usable tag) |
-| sugar-style | dev-master | no | candy-sprinkles-final | diverged, −12 | keep dev-master (no usable tag) |
-| sugar-panels | dev-master | no | sugar-boxer-final | diverged, −16 | keep dev-master (no usable tag) |
-| sugar-navstack | dev-master | no | sugar-crumbs-final | diverged, −7 | keep dev-master (no usable tag) |
+| sugar-async | dev-master | no | candy-async-final | diverged, 4 | keep dev-master (no usable tag) |
+| sugar-core | dev-master | no | candy-core-final | diverged, 12 | keep dev-master (no usable tag) |
+| sugar-focus | dev-master | no | candy-focus-final | diverged, 5 | keep dev-master (no usable tag) |
+| sugar-forms | dev-master | no | candy-forms-final | diverged, 27 | keep dev-master (no usable tag) |
+| sugar-fuzzy | dev-master | no | candy-fuzzy-final | diverged, 4 | keep dev-master (no usable tag) |
+| sugar-quickpick | dev-master | no | candy-hermit-final | diverged, 11 | keep dev-master (no usable tag) |
+| sugar-image | dev-master | no | candy-mosaic-final | diverged, 85 | keep dev-master (no usable tag) |
+| sugar-colorprofile | dev-master | no | candy-palette-final | diverged, 12 | keep dev-master (no usable tag) |
+| sugar-markdown | dev-master | no | candy-shine-final | diverged, 10 | keep dev-master (no usable tag) |
+| sugar-style | dev-master | no | candy-sprinkles-final | diverged, 12 | keep dev-master (no usable tag) |
+| sugar-panels | dev-master | no | sugar-boxer-final | diverged, 16 | keep dev-master (no usable tag) |
+| sugar-navstack | dev-master | no | sugar-crumbs-final | diverged, 7 | keep dev-master (no usable tag) |
 | sugar-gallery | dev-master | no | (none) | — | keep dev-master (no tag at all) |
-| sugar-video | dev-master | no | sugar-reel-final | diverged, −16 | keep dev-master (no usable tag) |
+| sugar-video | dev-master | no | sugar-reel-final | diverged, 16 | keep dev-master (no usable tag) |
 | sugar-table | dev-master | no | (none) | — | keep dev-master (no tag at all) |
 | sugar-toast | dev-master | no | (none) | — | keep dev-master (no tag at all) |
-| sugar-overlay | dev-master | no | sugar-veil-final | diverged, −12 | keep dev-master (no usable tag) |
+| sugar-overlay | dev-master | no | sugar-veil-final | diverged, 12 | keep dev-master (no usable tag) |
 | require-dev, direct | | | | | |
-| sugar-testing | dev-master | no | candy-testing-final | diverged, −7 | keep dev-master (no usable tag) |
+| sugar-testing | dev-master | no | candy-testing-final | diverged, 7 | keep dev-master (no usable tag) |
 | transitive (themselves dev-master-required by the direct packages) | | | | | |
-| sugar-animation | dev-master | no | candy-flip-final | diverged, −15 | keep dev-master (no usable tag) |
-| sugar-ansi-parser | dev-master | no | candy-ansi-final | diverged, −6 | keep dev-master (no usable tag) |
-| sugar-cellbuffer | dev-master | no | candy-buffer-final | diverged, −6 | keep dev-master (no usable tag) |
-| sugar-constraints | dev-master | no | candy-layout-final | diverged, −8 | keep dev-master (no usable tag) |
-| sugar-input | dev-master | no | candy-input-final | diverged, −4 | keep dev-master (no usable tag) |
-| sugar-mouse | dev-master | no | candy-mouse-final | diverged, −11 | keep dev-master (no usable tag) |
-| sugar-pty | dev-master | no | candy-pty-final | diverged, −5 | keep dev-master (no usable tag) |
-| sugar-spring | dev-master | no | honey-bounce-final | diverged, −6 | keep dev-master (no usable tag) |
+| sugar-animation | dev-master | no | candy-flip-final | diverged, 15 | keep dev-master (no usable tag) |
+| sugar-ansi-parser | dev-master | no | candy-ansi-final | diverged, 6 | keep dev-master (no usable tag) |
+| sugar-cellbuffer | dev-master | no | candy-buffer-final | diverged, 6 | keep dev-master (no usable tag) |
+| sugar-constraints | dev-master | no | candy-layout-final | diverged, 8 | keep dev-master (no usable tag) |
+| sugar-input | dev-master | no | candy-input-final | diverged, 4 | keep dev-master (no usable tag) |
+| sugar-mouse | dev-master | no | candy-mouse-final | diverged, 11 | keep dev-master (no usable tag) |
+| sugar-pty | dev-master | no | candy-pty-final | diverged, 5 | keep dev-master (no usable tag) |
+| sugar-spring | dev-master | no | honey-bounce-final | diverged, 6 | keep dev-master (no usable tag) |
 
 (Commit counts are upstream `git rev-list --count <tag>..master`; "diverged"
 means the tag commit is not an ancestor of `master`. Locked refs are all

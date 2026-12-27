@@ -102,7 +102,7 @@ final class StaticAnalysisClaimsDocsTest extends TestCase
         $section = self::readmeSection();
 
         self::assertStringContainsString(
-            count($sites) . ' inline suppressions',
+            count($sites) . ' inline suppression' . (count($sites) === 1 ? '' : 's'),
             $section,
             'README.md no longer states the live suppression count (' . count($sites)
             . ') — restate it from the tree, never from memory.'
