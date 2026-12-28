@@ -12,7 +12,8 @@ namespace Phlix\Console\Store;
 /**
  * The page-window law every paged store's {@see MediaStore::ensureRange()}
  * family obeys: a limit is clamped to at least 1 before it touches any
- * arithmetic, and the covering-page fan-out is capped at
+ * arithmetic, a known total pulls the window end back to the last index
+ * that can exist, and the covering-page fan-out is capped at
  * {@see self::MAX_RANGE_PAGES}.
  *
  * ## Why the clamp lives here (phlix-console-api-024)
@@ -65,6 +66,23 @@ final class RangeWindow
     public static function clampLimit(int $limit): int
     {
         return max(1, (int) $limit);
+    }
+
+    /**
+     * The known-total clamp law: when the caller already knows the size of
+     * the result set, the window end never reaches past its last index, so
+     * an overscan past the final row can never request a page that cannot
+     * exist [S-api-042 / phlix-console-api-018].
+     *
+     * A total of zero or less means NOT KNOWN — the paginated endpoint
+     * carries its total in the page envelope (PhotosStore, MediaStore and
+     * the music family), so their windows pass through untouched and the
+     * fan-out cap above is what bounds them. Only the endpoints that send no
+     * total (books, audiobooks) hand one in, and only they clamp.
+     */
+    public static function clampEnd(int $end, int $total): int
+    {
+        return $total > 0 ? min($end, $total - 1) : $end;
     }
 
     /**

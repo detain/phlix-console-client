@@ -104,6 +104,75 @@ final class RangeWindowTest extends TestCase
         self::assertSame([0, 1, 2], RangeWindow::offsets(-5, 2, -3));
     }
 
+    // ------------------------------------------------- known-total clamp
+
+    /**
+     * The clamp law [S-api-042 / phlix-console-api-018]: a KNOWN total pulls
+     * the window end back to the last index that can exist; an unknown one
+     * (total 0 or less — the envelope-carried totals the other stores read
+     * only after the dial) passes through untouched.
+     */
+    #[DataProvider('clampEndCases')]
+    public function testClampEndPullsTheWindowToTheKnownTotal(int $end, int $total, int $out): void
+    {
+        self::assertSame($out, RangeWindow::clampEnd($end, $total));
+    }
+
+    /**
+     * @return iterable<string, array{int, int, int}>
+     */
+    public static function clampEndCases(): iterable
+    {
+        yield 'overscan past a known total' => [100, 25, 24];
+        yield 'window already inside' => [10, 25, 10];
+        yield 'end lands on the last index' => [24, 25, 24];
+        yield 'unknown total passes through' => [100, 0, 100];
+        yield 'negative total is unknown' => [100, -1, 100];
+    }
+
+    /**
+     * The drift the finding measured: BooksStore clamped the window end to
+     * total-1 while PhotosStore did not — one store inlining a law another
+     * omitted. Post-adoption the law is a single pinned helper and every
+     * store that knows its total rides it, so the two total-carrying stores
+     * agree on identical inputs: the same clamped indices, the same bounded
+     * request count. PhotosStore is NOT a drift to delete — its total is
+     * envelope-carried (unknown until the dial lands), which is exactly the
+     * `total <= 0` arm above; the fan-out cap bounds it instead.
+     */
+    #[DataProvider('knownTotalStoreProvider')]
+    public function testStoresThatKnowTheirTotalShareOneClampLaw(string $kind): void
+    {
+        $total = 25;
+        $transport = new FakeTransport();
+        for ($i = 0; $i < 3; $i++) {
+            $transport->json(200, $this->pageEnvelope($kind, $i * self::LIMIT, self::LIMIT));
+        }
+        $fetch = $this->fetcher($kind, $transport, self::LIMIT, $total);
+
+        $items = $this->hResolve($fetch(0, self::HUGE_END));
+
+        self::assertSame(
+            range(0, $total - 1),
+            array_keys($items),
+            "{$kind}: the overscan is clamped to the known total, index for index",
+        );
+        self::assertSame(
+            3,
+            $transport->requestCount(),
+            "{$kind}: the clamped end bounds the fan-out — pages past the last row are never dialed",
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function knownTotalStoreProvider(): iterable
+    {
+        yield 'books' => ['books'];
+        yield 'audiobooks' => ['audiobooks'];
+    }
+
     public function testOffsetsSlicesAtMaxRangePages(): void
     {
         $offsets = RangeWindow::offsets(0, self::HUGE_END, self::LIMIT);
@@ -263,11 +332,13 @@ final class RangeWindowTest extends TestCase
     /**
      * Adapter: runs the store's ensureRange for the inclusive window with the
      * test page size and resolves to a plain map of absolute index → the
-     * item's identity string.
+     * item's identity string. $total is the caller-known total the two
+     * no-total endpoints take as an argument [S-api-042]; the envelope-based
+     * stores ignore it (their total arrives with the pages).
      *
      * @return callable(int, int): PromiseInterface<array<int, string>>
      */
-    private function fetcher(string $kind, FakeTransport $transport, int $limit = self::LIMIT): callable
+    private function fetcher(string $kind, FakeTransport $transport, int $limit = self::LIMIT, int $total = self::HUGE_END): callable
     {
         $api = new ApiClient('https://srv', $transport);
         $clock = static fn (): float => 1000.0;
@@ -309,10 +380,10 @@ final class RangeWindowTest extends TestCase
                         $range->artists,
                     ));
             })(),
-            'books' => (static function () use ($api, $clock, $limit): callable {
+            'books' => (static function () use ($api, $clock, $limit, $total): callable {
                 $store = new BooksStore($api, 60.0, $clock);
                 return static fn (int $start, int $end): PromiseInterface => $store
-                    ->ensureRange('lib-1', self::HUGE_END, $start, $end, $limit)
+                    ->ensureRange('lib-1', $total, $start, $end, $limit)
                     ->then(static fn (array $books): array => array_map(
                         static fn ($book): string => $book->id,
                         $books,
@@ -327,10 +398,10 @@ final class RangeWindowTest extends TestCase
                         $range->albums,
                     ));
             })(),
-            'audiobooks' => (static function () use ($api, $clock, $limit): callable {
+            'audiobooks' => (static function () use ($api, $clock, $limit, $total): callable {
                 $store = new AudiobooksStore($api, 60.0, $clock);
                 return static fn (int $start, int $end): PromiseInterface => $store
-                    ->ensureRange('lib-1', self::HUGE_END, $start, $end, $limit)
+                    ->ensureRange('lib-1', $total, $start, $end, $limit)
                     ->then(static fn (AudiobookRange $range): array => array_map(
                         static fn ($book): string => $book->id,
                         $range->audiobooks,

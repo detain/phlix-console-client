@@ -205,6 +205,42 @@ beyond those pointers: the pin comment already names this "follow-up debt …
 owned by the next consolidation lane", and this row is the record of who owns it
 and what blocks it.
 
+### L-12 `PagedCache` / `SingleFlight` — sugar-async family decision (review console-api-018, seat S-api-042)
+
+The finding: seven stores repeated one `ensureRange` ceremony around
+`AsyncCache` rented with TTL disabled, and the duplication had already
+materialized drift — BooksStore clamped the window end to `total - 1` while
+PhotosStore did not. The seat proposed publishing `PagedCache` (window math +
+clamp + epoch preemption) and a `SingleFlight` combinator in sugar-async and
+adopting them everywhere.
+
+Decision recorded [seat S-api-042, owner ruling `go` (RULINGS.tsv:255)]:
+**half already shipped upstream, half stays local with the law pinned once.**
+
+- **SingleFlight: adopted, nothing left to fund.** sugar-async already
+  publishes the combinator — `AsyncOps::singleFlight()` and `AsyncCache`'s
+  keyed loader dedupe ride one `InFlightMap` whose release-ordering law is
+  pinned in the library. The stores adopted it under S-api-017: the
+  hand-rolled Deferred maps are gone and each store keeps only its epoch
+  preemption guard, which is store policy (invalidate must fence a whole
+  generation's writes), not flight plumbing.
+- **PagedCache: stays `RangeWindow` in this repo.** The window math is
+  already single-sourced — every store routes limit and fan-out through
+  `RangeWindow` (S-api-006/S-api-030) — and the clamp drift the finding
+  measured resolves under the published law rather than against a vendor
+  type: the two shapes are not one law. The books/audiobooks endpoints send
+  no total, so those stores pass a caller-known `$total` into `ensureRange()`
+  and clamp the end; the envelope-carried stores cannot know the total before
+  the dial and are bounded by `MAX_RANGE_PAGES` instead. Folding both arms
+  into a vendor `PagedCache` would re-run law 1 without a parity table for a
+  difference that is real. This seat therefore pins the second half of the
+  law once — `RangeWindow::clampEnd()` — and the two total-knowing stores
+  adopt it, with `RangeWindowTest` pinning the clamp arm, the not-known arm
+  and the shared law across both stores.
+- **The vendor ask**: a `PagedCache` seam earns its keep only if a second
+  paged consumer appears in the estate; recorded as a standing ask below so
+  the census sees it, funded nowhere on this board.
+
 ## Standing-asks index (review console-shell-034, UPSTREAM-012)
 
 Every ask this repo carries, in one place, with the file:line that pays for it.
@@ -226,6 +262,7 @@ hooks ask in a class docblock in NO registry (now item 5 of the former).
 | `ConfirmGate` typed-word primitive | sugar-core `Undo\ArmedAction` | `Ui\ConfirmGate` (shipped; filed as sugarcraft/sugar-core#1) | L-5 |
 | Vendor `AtomicJsonFile` adoption (short-write, 0600 temp, stale-temp sweep, bounded lock) | sugar-core | `Config\AtomicJsonPublisher` | console-shell-034 UPSTREAM-001 — OUT of this seat's coverage (the seat names 002 and 006..012); no open queue row carries it, so the consolidation stays unbooked. Nothing decided here. |
 | `PendingAction` family collapse | this repo, `Ui\ConfirmGate` | three media VOs | L-11 |
+| `PagedCache` (window + clamp + epoch preemption) | sugar-async | `Store\RangeWindow` — law pinned once, `clampEnd` adopted by the two total-knowing stores; SingleFlight half already adopted (S-api-017) | L-12 |
 
 ## Related follow-up (review console-shell-027)
 

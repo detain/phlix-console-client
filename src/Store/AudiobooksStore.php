@@ -149,11 +149,10 @@ final class AudiobooksStore
     {
         $limit = RangeWindow::clampLimit($limit);
         $start = max(0, $start);
-        // Clamp the window to the known total so an overscan past the last
-        // audiobook never requests pages that cannot exist.
-        if ($total > 0) {
-            $end = min($end, $total - 1);
-        }
+        // The known-total clamp law (overscan past the last audiobook never
+        // requests pages that cannot exist) is pinned once in RangeWindow
+        // [S-api-042 / phlix-console-api-018].
+        $end = RangeWindow::clampEnd($end, $total);
         if ($end < 0 || $start > $end) {
             return resolve(new AudiobookRange([]));
         }
