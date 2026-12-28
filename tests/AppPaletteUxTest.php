@@ -270,17 +270,13 @@ final class AppPaletteUxTest extends TestCase
         // In a room: mirror what onSyncPlayJoined + the service session carry.
         $screen = $this->playerScreen();
         $roomName = new \ReflectionProperty(PlayerScreen::class, 'syncPlayRoomName');
-        $roomName->setAccessible(true);
         $roomName->setValue($screen, 'Movie Night');
         $members = new \ReflectionProperty(PlayerScreen::class, 'syncPlayMemberCount');
-        $members->setAccessible(true);
         $members->setValue($screen, 3);
         $serviceProp = new \ReflectionProperty(PlayerScreen::class, 'syncPlayService');
-        $serviceProp->setAccessible(true);
         /** @var SyncPlayService $service */
         $service = $serviceProp->getValue($screen);
         $session = new \ReflectionProperty(SyncPlayService::class, 'session');
-        $session->setAccessible(true);
         $session->setValue($service, new SyncPlaySession('r1', 'https://srv'));
 
         $frame = $this->loggedInApp([['route' => Route::Player, 'screen' => $screen]], toast: $toast())->view();

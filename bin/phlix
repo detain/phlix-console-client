@@ -491,6 +491,13 @@ function runSelftest(?string $mode): bool
     return $allPassed;
 }
 
+// PHP 8.5's php.ini ships register_argc_argv=Off, so the $argv superglobal is
+// no longer statically certain. Fall back to its other honest carrier — but
+// only when nothing has defined it: test harnesses include this seat with a
+// synthesized $argv (ExceptionProseDisplayGuardTest's PTY driver), and that
+// value must survive.
+/** @var array<int, string> $argv */
+$argv = $argv ?? ($_SERVER['argv'] ?? []);
 $cmd = $argv[1] ?? 'help';
 
 /**

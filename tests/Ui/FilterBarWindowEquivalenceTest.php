@@ -78,7 +78,6 @@ final class FilterBarWindowEquivalenceTest extends TestCase
         );
 
         $method = new ReflectionMethod(FilterBar::class, 'windowRange');
-        $method->setAccessible(true);
 
         /** @var array{0:int, 1:int} $range */
         $range = $method->invoke($bar, $budget);

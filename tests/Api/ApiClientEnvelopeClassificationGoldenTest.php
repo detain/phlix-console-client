@@ -272,7 +272,6 @@ final class ApiClientEnvelopeClassificationGoldenTest extends TestCase
     private function invokeDecode(ResponseInterface $response): array
     {
         $method = new \ReflectionMethod(ApiClient::class, 'decode');
-        $method->setAccessible(true);
 
         /** @var array<array-key,mixed> $decoded */
         $decoded = $method->invoke(null, $response);

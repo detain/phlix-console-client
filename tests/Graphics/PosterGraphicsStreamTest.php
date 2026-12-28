@@ -167,7 +167,6 @@ final class PosterGraphicsStreamTest extends TestCase
         ob_start();
         imagepng($image);
         $png = (string) ob_get_clean();
-        imagedestroy($image);
 
         return ImageSource::fromString($png);
     }

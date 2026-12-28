@@ -525,7 +525,6 @@ final class PhotoAlbumScreenTest extends TestCase
         ob_start();
         imagepng($img);
         $png = (string) ob_get_clean();
-        imagedestroy($img);
 
         $server = new HttpServer(static function (ServerRequestInterface $r) use ($png): Response {
             return str_contains((string) $r->getUri()->getPath(), 'nope')

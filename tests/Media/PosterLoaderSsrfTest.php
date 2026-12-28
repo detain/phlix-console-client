@@ -155,7 +155,6 @@ final class PosterLoaderSsrfTest extends \PHPUnit\Framework\TestCase
         ob_start();
         imagepng($img);
         $bytes = (string) ob_get_clean();
-        imagedestroy($img);
 
         return $bytes;
     }

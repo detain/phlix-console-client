@@ -265,7 +265,6 @@ final class GridArtScreensComposeTeardownTest extends TestCase
         ob_start();
         imagepng($img);
         $png = (string) ob_get_clean();
-        imagedestroy($img);
 
         $server = new HttpServer(static fn (ServerRequestInterface $r): Response => new Response(200, ['Content-Type' => 'image/png'], $png));
         $this->socket = new SocketServer('127.0.0.1:0');

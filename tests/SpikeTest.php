@@ -21,7 +21,6 @@ final class SpikeTest extends TestCase
         imagefilledrectangle($img, 8, 8, 40, 64, imagecolorallocate($img, 245, 165, 36));
         $this->png = tempnam(sys_get_temp_dir(), 'phlix_poster_') . '.png';
         imagepng($img, $this->png);
-        imagedestroy($img);
     }
 
     protected function tearDown(): void

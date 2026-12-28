@@ -897,7 +897,6 @@ final class PhotosScreenTest extends TestCase
         ob_start();
         imagepng($img);
         $png = (string) ob_get_clean();
-        imagedestroy($img);
 
         $server = new HttpServer(static function (ServerRequestInterface $r) use ($png): Response {
             // A 404 path lets a "broken cover" test exercise the best-effort swallow.
