@@ -126,7 +126,7 @@ final class I18nGuardScopeTest extends TestCase
      * net enrolls no new disclosure.
      */
     private const PINNED_GUARD_FILES = 158;
-    private const PINNED_GUARD_KEEPS = 288;
+    private const PINNED_GUARD_KEEPS = 283;
 
     public function testGuardFileListEqualsTheDerivedNonAdminScreenCensus(): void
     {

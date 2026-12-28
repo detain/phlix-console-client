@@ -6,7 +6,7 @@
  * The old law was a whole-document publish: the Config document WAS the
  * unit, so a second process that saved after this instance loaded silently
  * lost every field the first instance had not re-read. The revocation
- * queue worked around that at the call site (App::persistQueuedRevocation
+ * queue worked around that at the call site (RevocationDrain::persistQueuedRevocation
  * re-loads before mutating, "a whole-document save of a stale in-memory
  * copy would clobber keys a live UI action just wrote") — this file moves
  * that law into save() itself and convicts the lost update cross-process:
@@ -213,7 +213,7 @@ final class ConfigConcurrentSaveTest extends TestCase
     }
 
     /**
-     * The revocation RMW precedent (App.php persistQueuedRevocation /
+     * The revocation RMW precedent (RevocationDrain persistQueuedRevocation /
      * settleQueuedRevocations) collapses onto the new law: even a writer
      * that did NOT re-load first appends its roster without clobbering a
      * theme another actor wrote in between — the re-load at the call site

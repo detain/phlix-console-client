@@ -52,4 +52,28 @@ final readonly class ShowToastMsg implements Msg
     {
         return new self(ToastType::Success, $message);
     }
+
+    /**
+     * Join a one-line sentence into a warning toast (or mint the toast when
+     * there is none): two warnings dispatched in the same frame land in the
+     * same toast slot and the second would clobber the first
+     * [review console__shell #047], so same-frame disclosures arrive through
+     * here. A null/blank line is a no-op; the joined message keeps the
+     * existing type and stacks the sentences one per line (the toast host
+     * breaks paragraphs on newlines). [S-shell-10 user-visible leg; the body
+     * moved here from App::appended() with the revocation-drain extraction,
+     * S-shell-026.]
+     *
+     * @return ($toast is null ? ?self : self)
+     */
+    public static function appended(?self $toast, ?string $line): ?self
+    {
+        if ($line === null || $line === '') {
+            return $toast;
+        }
+
+        return $toast === null
+            ? self::warning($line)
+            : new self($toast->type, $toast->message . "\n" . $line);
+    }
 }

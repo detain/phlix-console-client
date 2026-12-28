@@ -10,7 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\App;
+use Phlix\Console\RevocationDrain;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Config\TokenStore;
@@ -148,7 +148,7 @@ final class AppBootRevocationDrainTest extends TestCase
 
     private function runDrain(ApiClient $api, Config $config): mixed
     {
-        $cmd = (new \ReflectionMethod(App::class, 'pendingRevocationsCmd'))->invoke(null, $api, $config);
+        $cmd = RevocationDrain::pendingRevocationsCmd($api, $config);
         self::assertInstanceOf(\Closure::class, $cmd);
 
         $result = $cmd();
@@ -159,8 +159,8 @@ final class AppBootRevocationDrainTest extends TestCase
 
     public function testBootDrainGathersRowsInParallelBehindTheDisclosedCap(): void
     {
-        $cap = (new \ReflectionClass(App::class))->getConstant('REVOCATION_CONCURRENCY');
-        self::assertSame(4, $cap, 'the gather cap is disclosed in App; raise it deliberately.');
+        $cap = RevocationDrain::REVOCATION_CONCURRENCY;
+        self::assertSame(4, $cap, 'the gather cap is disclosed in RevocationDrain; raise it deliberately.');
 
         $transport = self::latencyTransport();
         $rows = [];
@@ -462,8 +462,7 @@ final class AppBootRevocationDrainTest extends TestCase
      */
     private function invokePersistQueuedRevocation(array $row, string $bearer): void
     {
-        (new \ReflectionMethod(App::class, 'persistQueuedRevocation'))
-            ->invoke(null, $row, $bearer);
+        RevocationDrain::persistQueuedRevocation($row, $bearer);
     }
 
     /**
@@ -472,7 +471,7 @@ final class AppBootRevocationDrainTest extends TestCase
     private function invokeRevocationRow(string $url, string $bearer): array
     {
         /** @var array{server_url:string,token_ref:string,added_at:int} $row */
-        $row = (new \ReflectionMethod(App::class, 'revocationRow'))->invoke(null, $url, $bearer);
+        $row = RevocationDrain::revocationRow($url, $bearer);
 
         return $row;
     }
