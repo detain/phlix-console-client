@@ -66,6 +66,34 @@ each re-implement some version of the same clamp today, and drifting windowing
 across them is the exact misalignment class this file was created to prevent
 locally.
 
+### L-5 `ConfirmGate` — destructive-confirm gate (review console-admin-031)
+
+`src/Ui/ConfirmGate.php` is the canonical destructive-confirm gate: one immutable
+value object plus one key-driven state machine, carrying semantics the vendored
+counterpart simply does not have. `SugarCraft\Core\Undo\ArmedAction` is
+single-key only — `y` plus an optional one-character locale affirmative, and
+**every other rune cancels**. The gate adds the typed-word tier: a fixed app
+confirmation word (never server data, with a non-empty belt on the exact-match
+test), two submit postures (auto-fire the instant the word lands, or Enter-submit
+with a mismatch sentence naming the expected token), codepoint-wise backspace
+editing so one mistype never strands the operator, an explicit stray-key posture
+(in (y/n) mode a stray key is ignored, not a cancel — the gate stays armed), a
+display-cell budget that freezes the prefix on overshoot instead of corrupting
+it, modifier-chord rejection (ctrl/alt chords carry commands, never text), the
+precedence law that an armed gate owns the keys ahead of the screen's own
+bindings, and the consequence → instruction → live-echo grammar resolved through
+the catalogs. Every re-implementation cost in the console's admin surface traces
+back to this primitive missing upstream; the single-grammar law that stops the
+drift lives in the gate's own docblock.
+
+The proposal is filed upstream as
+[sugarcraft/sugar-core#1](https://github.com/sugarcraft/sugar-core/issues/1),
+which enumerates the typed-word/auto-fire/backspace/stray semantics and the
+lift constraints. Decision recorded: the lift is gated on that issue — until a
+vendor copy passes the parity pin, `ConfirmGate` stays the shipped implementation
+and screens keep routing through it; no forced local churn. The lift itself
+follows the same three laws as L-1 through L-4.
+
 ## Related follow-up (review console-shell-027)
 
 `src/Route.php` originally justified the App's hand-rolled screen stack by a
