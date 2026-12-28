@@ -53,12 +53,19 @@ final class SkeletonHeightSingleSourceTest extends TestCase
     /** Lead tier naming `Chrome::SKELETON_LEAD_CAPTION`. */
     private const CAPTION = 'caption';
 
+    /** Lead tier naming `Chrome::SKELETON_LEAD_GREETING`. */
+    private const GREETING = 'greeting';
+
+    /** Lead tier naming `Chrome::SKELETON_LEAD_TABBED`. */
+    private const TABBED = 'tabbed';
+
     /** Anything else — a hand-rolled reserve, which the law forbids. */
     private const CUSTOM = 'custom';
 
     /**
      * file basename => lead tier. 20 standard + 2 spaced + 7 caption = the 29
-     * sites the finding counted.
+     * sites the finding counted; S-screens-063 added the BrowseScreen greeting
+     * and ParentalControlsScreen tabbed sites (31).
      *
      * @var array<string, string>
      */
@@ -75,6 +82,7 @@ final class SkeletonHeightSingleSourceTest extends TestCase
         'AudiobooksScreen.php' => self::CAPTION,
         'BookDetailScreen.php' => self::STANDARD,
         'BooksScreen.php' => self::CAPTION,
+        'BrowseScreen.php' => self::GREETING,
         'CollectionsScreen.php' => self::STANDARD,
         'DetailScreen.php' => self::STANDARD,
         'DeviceSessionsScreen.php' => self::STANDARD,
@@ -84,6 +92,7 @@ final class SkeletonHeightSingleSourceTest extends TestCase
         'LibraryScreen.php' => self::CAPTION,
         'MusicArtistsScreen.php' => self::CAPTION,
         'MusicScreen.php' => self::SPACED,
+        'ParentalControlsScreen.php' => self::TABBED,
         'PhotosScreen.php' => self::CAPTION,
         'PlaylistDetailScreen.php' => self::STANDARD,
         'PlaylistsScreen.php' => self::STANDARD,
@@ -308,6 +317,12 @@ final class SkeletonHeightSingleSourceTest extends TestCase
         }
         if (str_contains($height, 'SKELETON_LEAD_CAPTION')) {
             return self::CAPTION;
+        }
+        if (str_contains($height, 'SKELETON_LEAD_GREETING')) {
+            return self::GREETING;
+        }
+        if (str_contains($height, 'SKELETON_LEAD_TABBED')) {
+            return self::TABBED;
         }
         if ($height === '' || $height === 'Chrome::skeletonHeight($this->rows)') {
             return self::STANDARD; // omitted lead: the default tier

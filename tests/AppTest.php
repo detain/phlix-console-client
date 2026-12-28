@@ -35,6 +35,7 @@ use Phlix\Console\Msg\DetailLoadedMsg;
 use Phlix\Console\Msg\FavoriteToggleDoneMsg;
 use Phlix\Console\Msg\GoHomeMsg;
 use Phlix\Console\Msg\LibraryKind;
+use Phlix\Console\Msg\LibrariesLoadedMsg;
 use Phlix\Console\Msg\LoginFailedMsg;
 use Phlix\Console\Msg\LoginDoneMsg;
 use Phlix\Console\Msg\MediaRangeLoadedMsg;
@@ -859,6 +860,37 @@ final class AppTest extends TestCase
         [$browse] = $app->update(new LoginDoneMsg($auth->currentUser() ?? AuthUser::fromArray([])));
 
         return $browse;
+    }
+
+    /**
+     * Settle a fresh browse home: one library answered, so the screen is no
+     * longer in its loading body. [phlix-console-client__screens::S-screens-063]
+     * made BrowseScreen a Loadable shimmer host — the honest base for a test
+     * that wants a NON-loading top screen has to feed that answer, exactly as
+     * the live app does when the libraries leg lands.
+     *
+     * A shimmer chain already in flight from the loading landing is drained the
+     * same way the runtime drains it: one ShimmerTickMsg fires, finds nothing
+     * loading, and clears the flag (the single-chain law means a later push
+     * cannot arm a second one while it is still up). The drain advances the
+     * phase by one, which is why the phase pins below read relatively.
+     *
+     * @param list<Library> $libraries
+     */
+    private function settleBrowse(App $app, array $libraries = []): App
+    {
+        if ($libraries === []) {
+            $libraries = [Library::fromArray(['id' => 'lib-a', 'name' => 'Movies', 'type' => 'movie'])];
+        }
+        [$settled] = $app->update(new LibrariesLoadedMsg($libraries));
+        self::assertFalse($settled->screen()?->isLoading(), 'the settled browse home is not loading');
+
+        if ($settled->isShimmerTicking()) {
+            [$settled] = $settled->update(new \Phlix\Console\Msg\ShimmerTickMsg());
+            self::assertFalse($settled->isShimmerTicking(), 'the in-flight tick stops on a settled top screen');
+        }
+
+        return $settled;
     }
 
     public function testOpenLibraryPushesLibraryScreen(): void
@@ -4945,7 +4977,10 @@ final class AppTest extends TestCase
             [['route' => Route::Browse, 'screen' => $browse]],
         );
 
-        return $this->startPlaying($app->withAudioFactory($factory));
+        // [S-screens-063] the browse home is a Loadable shimmer host while its
+        // libraries are in flight; this fixture wants a settled base so
+        // PlayTrack's cmd arrives bare rather than batched with a tick.
+        return $this->startPlaying($this->settleBrowse($app)->withAudioFactory($factory));
     }
 
     public function testToggleMetricsFlipsTheVisibilityFlagAndShowsTheHud(): void
@@ -5167,7 +5202,14 @@ final class AppTest extends TestCase
             ->json(200, ['items' => [], 'total' => 0, 'limit' => 50, 'offset' => 0])
             ->json(200, ['letters' => [], 'total' => 0]);
 
-        return $this->browsing($transport)->update(new OpenLibraryMsg('lib-a', 'Movies', LibraryKind::Movie));
+        // [S-screens-063] Browse is a Loadable shimmer host now, so the tick
+        // chain would already be in flight from the browse landing and the
+        // library push could not arm a second one (the one-chain law). Settle
+        // the base: this fixture must observe the LIBRARY's first loading
+        // landing, which is what these pins are about.
+        $browse = $this->settleBrowse($this->browsing($transport));
+
+        return $browse->update(new OpenLibraryMsg('lib-a', 'Movies', LibraryKind::Movie));
     }
 
     /** Drive a top LibraryScreen to its loaded state by feeding it a range. */
@@ -5264,11 +5306,11 @@ final class AppTest extends TestCase
     public function testAShimmerTickAdvancesThePhaseAndReArmsWhileLoading(): void
     {
         [$loading] = $this->loadingLibraryApp();
-        self::assertSame(0, $loading->shimmerPhase());
+        $before = $loading->shimmerPhase();
 
         [$ticked, $cmd] = $loading->update(new \Phlix\Console\Msg\ShimmerTickMsg());
 
-        self::assertSame(1, $ticked->shimmerPhase(), 'the phase advanced');
+        self::assertSame($before + 1, $ticked->shimmerPhase(), 'the phase advanced by exactly one');
         self::assertTrue($ticked->isShimmerTicking(), 'still ticking while loading');
         self::assertTrue($this->armsShimmerTick($cmd), 'the tick re-arms itself while loading');
     }
@@ -5301,8 +5343,10 @@ final class AppTest extends TestCase
 
     public function testANonLoadingTopScreenNeverArmsAShimmerTick(): void
     {
-        // Browse is not Loadable; an update on it must not start a shimmer.
-        $browse = $this->browsing();
+        // Browse is Loadable since S-screens-063, so the arm cannot ride on the
+        // class — it must ride on the STATE: a browse home whose libraries
+        // answered is not loading, and an update on it never starts a shimmer.
+        $browse = $this->settleBrowse($this->browsing());
         self::assertFalse($browse->isShimmerTicking());
 
         [$after, $cmd] = $browse->update(new KeyMsg(KeyType::Char, 'z'));

@@ -281,6 +281,25 @@ final class Chrome
     public const SKELETON_LEAD_CAPTION = 2;
 
     /**
+     * [phlix-console-client__screens::S-screens-063] Lead tier for a loading
+     * body that opens on a GREETING above the caption (BrowseScreen: the
+     * `browse.welcome` line, then the blank, then the caption, then the blank
+     * the bars draw under). The caption and its two surrounding blanks are the
+     * standard three, plus the greeting line and its leading blank.
+     */
+    public const SKELETON_LEAD_GREETING = 5;
+
+    /**
+     * [phlix-console-client__screens::S-screens-063] Lead tier for a loading
+     * body framed by chrome on BOTH sides (ParentalControlsScreen: the section
+     * tab row and its blank above, the blank and the status row below), with
+     * the standard caption preamble between. Measured against the screen's own
+     * table budget — {@see \Phlix\Console\Screen\ParentalControlsScreen}'s
+     * viewportRows() has always reserved the same eight lines.
+     */
+    public const SKELETON_LEAD_TABBED = 8;
+
+    /**
      * The one skeleton body-height budget: how many lines
      * {@see Skeleton::bars()} may draw once the screen's loading-preamble lead
      * lines are reserved, floored at 1. This replaces the per-screen

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Ui;
 
 use SugarCraft\Core\Util\Width;
+use SugarCraft\Style\Style;
 
 /**
  * A pure, stateless "shimmer" loading placeholder: rows of a base glyph (`░`)
@@ -69,6 +70,27 @@ final class Skeleton
         }
 
         $row = self::row($width, Motion::enabled() ? $phase : 0, $theme);
+
+        return implode("\n", array_fill(0, $lines, $row));
+    }
+
+    /**
+     * [phlix-console-client__screens::S-screens-063] The IMAGE-SLOT arm of the
+     * one placeholder idiom: a static block of exactly $lines rows x $width
+     * cells of the dim base glyph, shown where a poster/hero/photo will paint
+     * once its decode lands. Same glyph as the shimmer's base row (one visual
+     * language for "art loading"), deliberately un-animated: a decode slot has
+     * no phase owner until the App ticks it, and a frozen block reads as a
+     * frame, not as motion stopped mid-sweep.
+     */
+    public static function block(int $width, int $lines): string
+    {
+        if ($width <= 0 || $lines <= 0) {
+            return '';
+        }
+
+        $dim = Style::new()->faint();
+        $row = $dim->render(str_repeat(self::BASE, $width));
 
         return implode("\n", array_fill(0, $lines, $row));
     }

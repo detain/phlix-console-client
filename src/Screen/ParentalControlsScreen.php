@@ -23,6 +23,7 @@ use Phlix\Console\Msg\ParentalTagsLoadedMsg;
 use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\ConfirmGate;
+use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Table;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\Cmd;
@@ -65,10 +66,11 @@ use SugarCraft\Forms\Form;
  * `error` is toasted and the list is left unchanged; an auth failure
  * surfaces a session expiry.
  */
-final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInput
+final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInput, Loadable, Shimmering
 {
     use SubscriptionCapable;
     use ThemedScreen;
+    use ShimmeringScreen;
     use ResizesTo;
     use TranslatesAuthErrors;
     use HostsConfirmGate;
@@ -246,6 +248,27 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
             $this->crumbs,
             $this->theme(),
         );
+    }
+
+    /**
+     * [phlix-console-client__screens::S-screens-063] Loadable parity: true
+     * exactly while the VISIBLE section renders its skeleton body — the one
+     * loading state the App's shimmer ticker keys off. A section that failed
+     * is not loading (its body is the error panel, the LoadState law), and a
+     * form or an idle section never ticks.
+     */
+    public function isLoading(): bool
+    {
+        if ($this->form !== null) {
+            return false;
+        }
+
+        return match ($this->section) {
+            'schedules' => !$this->schedulesLoaded && !isset($this->errors['schedules']),
+            'tags' => !$this->tagsLoaded && !isset($this->errors['tags']),
+            'streamLimits' => !$this->streamLimitsLoaded && !isset($this->errors['streamLimits']),
+            default => false,
+        };
     }
 
     // ---- input ---------------------------------------------------------
@@ -951,7 +974,10 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function schedulesBody(): string
     {
         if (!$this->schedulesLoaded && !isset($this->errors['schedules'])) {
-            return '  ' . Lang::t('parental.loading_schedules');
+            // [phlix-console-client__screens::S-screens-063] the bare 'Loading
+            // …' row rides the one loading idiom now: caption + skeleton bars,
+            // the same preamble the tabbed body's table budget reserves.
+            return '  ' . Lang::t('parental.loading_schedules') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows, Chrome::SKELETON_LEAD_TABBED), $this->shimmerPhase(), $this->theme());
         }
         if (isset($this->errors['schedules']) && $this->errors['schedules'] !== '') {
             return "\n  " . Chrome::errorLine($this->errors['schedules'], $this->cols, $this->theme()) . "\n\n  " . Lang::t('parental.press_r_retry');
@@ -983,7 +1009,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function tagsBody(): string
     {
         if (!$this->tagsLoaded && !isset($this->errors['tags'])) {
-            return '  ' . Lang::t('parental.loading_tags');
+            return '  ' . Lang::t('parental.loading_tags') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows, Chrome::SKELETON_LEAD_TABBED), $this->shimmerPhase(), $this->theme());
         }
         if (isset($this->errors['tags']) && $this->errors['tags'] !== '') {
             return "\n  " . Chrome::errorLine($this->errors['tags'], $this->cols, $this->theme()) . "\n\n  " . Lang::t('parental.press_r_retry');
@@ -1011,7 +1037,7 @@ final class ParentalControlsScreen implements Breadcrumbed, Themed, HostsTextInp
     private function streamLimitsBody(): string
     {
         if (!$this->streamLimitsLoaded && !isset($this->errors['streamLimits'])) {
-            return '  ' . Lang::t('parental.loading_stream_limits');
+            return '  ' . Lang::t('parental.loading_stream_limits') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows, Chrome::SKELETON_LEAD_TABBED), $this->shimmerPhase(), $this->theme());
         }
         if (isset($this->errors['streamLimits']) && $this->errors['streamLimits'] !== '') {
             return "\n  " . Chrome::errorLine($this->errors['streamLimits'], $this->cols, $this->theme()) . "\n\n  " . Lang::t('parental.press_r_retry');

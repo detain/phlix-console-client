@@ -79,7 +79,6 @@ use SugarCraft\Core\Util\Width;
 use SugarCraft\Gallery\PosterGrid;
 use SugarCraft\Markdown\Renderer;
 use SugarCraft\Style\Layout;
-use SugarCraft\Style\Style;
 
 /**
  * A single item's detail, in one of two modes decided by the loaded item:
@@ -399,7 +398,7 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
             // than letting the join clip it silently.
             $body = $column;
         } else {
-            $hero = $this->heroAnsi ?? $this->heroPlaceholder();
+            $hero = $this->heroAnsi ?? Skeleton::block(self::HERO_WIDTH, self::HERO_HEIGHT);
             $body = Layout::joinHorizontalWithSpacing(0.0, self::COL_GAP, $hero, $column);
         }
 
@@ -1324,15 +1323,6 @@ final class DetailScreen implements Breadcrumbed, Teardownable, Loadable, Shimme
         $key = $this->rowsVersion . ':' . $this->columnWidth() . ':' . $this->bodyHeight() . ':' . $this->theme()->id;
 
         return $this->memoRowLine('metadata', $key, fn (): string => $this->metadata->column($item, $this->columnWidth(), $this->bodyHeight(), $this->theme(), $this->downloads));
-    }
-
-    /** A dim placeholder block the exact size of the hero, shown until it loads. */
-    private function heroPlaceholder(): string
-    {
-        $dim = Style::new()->faint();
-        $row = $dim->render(str_repeat('░', self::HERO_WIDTH));
-
-        return implode("\n", array_fill(0, self::HERO_HEIGHT, $row));
     }
 
     private function isNarrow(): bool

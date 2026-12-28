@@ -48,6 +48,7 @@ use Phlix\Console\Store\MediaStore;
 use Phlix\Console\Ui\Chrome;
 use Phlix\Console\Ui\Help;
 use Phlix\Console\Ui\Sidebar;
+use Phlix\Console\Ui\Skeleton;
 use Phlix\Console\Ui\Truncate;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\KeyType;
@@ -75,11 +76,12 @@ use SugarCraft\Style\Layout;
  *
  * @phpstan-type RailMap array<string, Rail>
  */
-final class BrowseScreen implements Teardownable, Breadcrumbed, Themed
+final class BrowseScreen implements Teardownable, Breadcrumbed, Themed, Loadable, Shimmering
 {
     use PosterAccept;
     use PosterFetchPolicy;
     use ReleasesGridArt;
+    use ShimmeringScreen;
     use SubscriptionCapable;
     use ThemedScreen;
     use LoadState;
@@ -280,8 +282,15 @@ final class BrowseScreen implements Teardownable, Breadcrumbed, Themed
                 $body = "\n  " . Chrome::errorLine($this->error, $this->cols, $this->theme());
                 $hint = Lang::t('browse.hint_refresh_quit');
             } elseif (!$this->librariesLoaded) {
+                // [phlix-console-client__screens::S-screens-063] The bare
+                // 'Loading …' line is gone: the cold-boot/refresh window now
+                // rides the one loading idiom the rest of the surface settled
+                // on (S-screens-035's flagship shape) — caption over animated
+                // skeleton bars. The greeting line above keeps its cols - 6
+                // user-data budget; the bars draw the group norm cols - 4.
                 $body = "\n  " . Truncate::withEllipsis(Lang::t('browse.welcome', ['name' => $name]), $this->cols - 6)
-                    . "\n\n  " . Lang::t('browse.loading');
+                    . "\n\n  " . Lang::t('browse.loading')
+                    . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows, Chrome::SKELETON_LEAD_GREETING), $this->shimmerPhase(), $this->theme());
                 $hint = Lang::t('browse.hint_quit');
             } else {
                 // CU-049: the request was ANSWERED and the answer is "nothing" —
@@ -638,6 +647,9 @@ final class BrowseScreen implements Teardownable, Breadcrumbed, Themed
         $next->libraryTypes = $types;
         $next->libraryCounts = $counts;
         $next->librariesLoaded = true;
+        // [S-screens-063] Mirror the one loading state the App ticks shimmer
+        // off: the LoadState wait ends exactly when the rails arrive.
+        $next->loading = false;
         // [S-screens-016] A reload replaces every rail: the deferred set and
         // the fetched-window pins of the superseded cards are stale from the
         // first rebuilt rail on — the fresh onLibraryMedia landings re-decide
@@ -910,6 +922,8 @@ final class BrowseScreen implements Teardownable, Breadcrumbed, Themed
             // and the terminal arm re-arms truthfully when onLibraries()
             // answers empty again [review console-screens-004].
             $next->librariesLoaded = false;
+            // [S-screens-063] …and re-arms with the refetch (mirrored pair).
+            $next->loading = true;
             // The rails just went away, and with them every card whose digest
             // the map was holding for the keep-set — clear it too, or the
             // entries outlive their cards forever and a reappearing

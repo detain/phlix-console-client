@@ -136,7 +136,7 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
             return Chrome::frame($this->headerTitle(), "\n  " . Lang::t('detail.loading') . "\n\n" . Skeleton::bars($this->cols - 4, Chrome::skeletonHeight($this->rows), $this->shimmerPhase(), $this->theme()), Lang::t('book_detail.hint'), $this->cols, $this->rows, $this->crumbs, $this->theme());
         }
 
-        $hero = $this->heroAnsi ?? $this->heroPlaceholder();
+        $hero = $this->heroAnsi ?? Skeleton::block(self::HERO_WIDTH, self::HERO_HEIGHT);
         $column = $this->metadataColumn($this->book);
         $body = Layout::joinHorizontalWithSpacing(0.0, self::COL_GAP, $hero, $column);
 
@@ -231,15 +231,6 @@ final class BookDetailScreen implements Breadcrumbed, Loadable, Shimmering, Them
         }
 
         return implode("\n", $lines);
-    }
-
-    /** A dim placeholder block the exact size of the hero, shown until it loads. */
-    private function heroPlaceholder(): string
-    {
-        $dim = Style::new()->faint();
-        $row = $dim->render(str_repeat('░', self::HERO_WIDTH));
-
-        return implode("\n", array_fill(0, self::HERO_HEIGHT, $row));
     }
 
     private function columnWidth(): int

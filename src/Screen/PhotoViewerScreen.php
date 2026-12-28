@@ -24,6 +24,7 @@ use Phlix\Console\Msg\PhotoSlideTickMsg;
 use Phlix\Console\Msg\PhotoViewerSettleMsg;
 use Phlix\Console\Store\PhotosStore;
 use Phlix\Console\Ui\Chrome;
+use Phlix\Console\Ui\Skeleton;
 use SugarCraft\Core\Cmd;
 use SugarCraft\Core\ImageOverlay;
 use SugarCraft\Core\KeyType;
@@ -500,10 +501,7 @@ final class PhotoViewerScreen implements Breadcrumbed, Themed
     /** A dim placeholder block the exact size of the image, shown until it loads. */
     private function imagePlaceholder(): string
     {
-        $dim = Style::new()->faint();
-        $row = $dim->render(str_repeat('░', $this->imageWidth()));
-
-        return implode("\n", array_fill(0, $this->imageHeight(), $row));
+        return Skeleton::block($this->imageWidth(), $this->imageHeight());
     }
 
     /**

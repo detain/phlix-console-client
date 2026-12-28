@@ -440,7 +440,12 @@ final class ScreenConcernSingleSourceTest extends TestCase
         'handleKey:9693ec7d2de4' => 2,
         'handleKey:e784ac115b0d' => 2,
         'hasHero:1152db42ad5e' => 2,
-        'heroPlaceholder:24a38261873b' => 2,
+        // [phlix-console-client__screens::S-screens-063]: family DROPPED (2 → 0).
+        // The two byte-identical heroPlaceholder() copies (DetailScreen +
+        // BookDetailScreen) folded into the one placeholder idiom: both call
+        // sites now draw the image-slot arm through
+        // {@see \Phlix\Console\Ui\Skeleton::block()}, so there is no per-screen
+        // copy left to pin. Measured walker red, re-pinned by deletion.
         'idle:bb3eb9d21a13' => 2,
         'init:165595781cec' => 5,
         'init:604dc9070fd5' => 2,
