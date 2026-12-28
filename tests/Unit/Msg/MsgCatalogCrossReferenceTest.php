@@ -75,6 +75,24 @@ use ReflectionMethod;
  *     admits it, and its rot guard forces an entry out the moment a
  *     carrier is both touched by test code and genuinely dispatched.
  *
+ * (g) domain prefixes [review console-msg-019]: the transcode domain rides
+ *     two prefixes and the split is adjudicated, not accidental —
+ *     `Transcode{Started,Poll,Status}Msg` are the player's (consumed only by
+ *     src/Screen/PlayerScreen.php, the S-msg-003 ladder/poll arms) while
+ *     `Transcoding{Loaded,Failed,ActionDone,ActionFailed}Msg` are the admin
+ *     console's (consumed only by src/Screen/AdminTranscodingScreen.php).
+ *     The admin quartet rides non-admin names because renaming it onto
+ *     `Admin*` moves the admin-group file boundary itself — the Admin*
+ *     prefix is what HeaderGateTest.php:32-35 and the reason/message arms
+ *     carve the groups on — so the rename stays a cross-group owner call and
+ *     this step lands the document-and-pin arm under owner ruling n22 (go,
+ *     build-out preference). Started/Poll/Status answer to no
+ *     Loaded/Failed/Done law, which is exactly why the pairing arm can never
+ *     see drift here; the census pin below
+ *     (testTranscodePrefixesStayOnTheirDocumentedSide) convicts a new
+ *     `Transcod*` carrier or an existing one wired into another screen, so
+ *     every carrier lands on the documented side.
+ *
  * Allowlists are living documents with rot guards: every entry is asserted
  * STILL-true today (a newly paired stem, newly tested class, or newly
  * reason-worded cohort member must be deleted from this file before it can
@@ -87,7 +105,8 @@ use ReflectionMethod;
  * TranscodePollMsg lose their only dispatch sites; and SessionStartedMsg /
  * SubtitleVttLoadedMsg, whose only occurrences under tests/ were an import
  * and prose, now have to sit in the allowlist because the tightened arm (b)
- * no longer counts text.
+ * no longer counts text. Planting src/Msg/TranscodeLoadedMsg.php, or wiring
+ * TranscodingLoadedMsg into any non-admin screen, turns arm (g) red.
  */
 final class MsgCatalogCrossReferenceTest extends TestCase
 {
@@ -393,18 +412,41 @@ final class MsgCatalogCrossReferenceTest extends TestCase
     ];
 
     /**
+     * The adjudicated transcode-domain split [review console-msg-019]:
+     * carrier short name => the only src screen permitted to consume it.
+     * `Transcode*` (Started/Poll/Status) is the player's ladder vocabulary,
+     * `Transcoding*` (Loaded/Failed/ActionDone/ActionFailed) is the admin
+     * console's; the admin quartet rides non-admin names because the rename
+     * onto `Admin*` is itself an admin-group boundary call (see arm (g) in
+     * the class header). The census is pinned EXACT, so a new `Transcod*`
+     * carrier — or a rename, or a deletion — must update this table in the
+     * same commit and can never land on the undocumented side silently.
+     *
+     * @var array<string, string> carrier short name => consumer file basename
+     */
+    private const TRANSCODE_DOMAIN_CONSUMERS = [
+        'TranscodePollMsg' => 'PlayerScreen.php',
+        'TranscodeStartedMsg' => 'PlayerScreen.php',
+        'TranscodeStatusMsg' => 'PlayerScreen.php',
+        'TranscodingActionDoneMsg' => 'AdminTranscodingScreen.php',
+        'TranscodingActionFailedMsg' => 'AdminTranscodingScreen.php',
+        'TranscodingFailedMsg' => 'AdminTranscodingScreen.php',
+        'TranscodingLoadedMsg' => 'AdminTranscodingScreen.php',
+    ];
+
+    /**
      * Memoised catalog; same shape as {@see self::catalog()}.
      *
      * @var array{carriers: list<string>, emitted: array<string,bool>, handled: array<string,bool>,
      *             mentioned: array<string,bool>, dispatched: array<string,bool>, appKeys: list<string>,
-     *             imports: array<string,list<string>>}|null
+     *             imports: array<string,list<string>>, consumers: array<string,list<string>>}|null
      */
     private static ?array $catalog = null;
 
     /**
      * @return array{carriers: list<string>, emitted: array<string,bool>, handled: array<string,bool>,
      *               mentioned: array<string,bool>, dispatched: array<string,bool>, appKeys: list<string>,
-     *               imports: array<string,list<string>>}
+     *               imports: array<string,list<string>>, consumers: array<string,list<string>>}
      */
     private static function catalog(): array
     {
@@ -423,6 +465,7 @@ final class MsgCatalogCrossReferenceTest extends TestCase
             'dispatched' => MsgScanner::dispatchedMap($testFiles, $names),
             'appKeys' => self::appMapKeys(),
             'imports' => MsgScanner::screenUiImports(MsgScanner::phpFiles($root . '/src/Msg')),
+            'consumers' => MsgScanner::consumerMap($srcFiles, $root . '/src/Msg', $names),
         ];
         return self::$catalog;
     }
@@ -856,6 +899,43 @@ final class MsgCatalogCrossReferenceTest extends TestCase
             static fn(string $n): bool => !in_array('generation', self::ctorParamNames($n), true)
         ));
         self::assertSame([], $missing, 'S-msg-006 swept carrier missing its generation stamp');
+    }
+
+    public function testTranscodePrefixesStayOnTheirDocumentedSide(): void
+    {
+        // Arm (g) [review console-msg-019]: the transcode domain rides two
+        // prefixes by adjudication — `Transcode*` belongs to the player,
+        // `Transcoding*` to the admin console — and the Loaded/Failed/Done
+        // pairing law is structurally blind to it (Started/Poll/Status answer
+        // to no pairing grammar, so drift grows unnoticed). This census is
+        // the teeth: the carrier set must equal the table EXACTLY (a new
+        // carrier, a rename onto the Admin* side or a deletion updates the
+        // table in the same commit), and every listed carrier's src consumer
+        // set must be exactly its documented screen. Mutation teeth: planting
+        // src/Msg/TranscodeLoadedMsg.php reddens the census assert; wiring
+        // TranscodingLoadedMsg into any non-admin screen reddens the
+        // consumer assert naming the pair.
+        $catalog = self::catalog();
+        $census = array_values(array_filter(
+            $catalog['carriers'],
+            static fn(string $n): bool => str_starts_with($n, 'Transcod')
+        ));
+        $documented = array_keys(self::TRANSCODE_DOMAIN_CONSUMERS);
+        sort($documented);
+        self::assertSame(
+            $documented,
+            $census,
+            'Transcod* carrier census drifted from TRANSCODE_DOMAIN_CONSUMERS — the split is adjudicated in this file, so any change to the family updates the table in the same commit [review console-msg-019]'
+        );
+        $offenders = [];
+        foreach (self::TRANSCODE_DOMAIN_CONSUMERS as $name => $screen) {
+            $consumers = $catalog['consumers'][$name];
+            if ($consumers !== [$screen]) {
+                $offenders[] = $name . ' is consumed by [' . implode(', ', $consumers)
+                    . '] but documented as the ' . $screen . ' side';
+            }
+        }
+        self::assertSame([], $offenders, 'Transcode/Transcoding carriers wired outside their documented bounded context');
     }
 
     /**

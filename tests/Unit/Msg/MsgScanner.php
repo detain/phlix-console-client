@@ -130,6 +130,49 @@ final class MsgScanner
     }
 
     /**
+     * Per-carrier list of the src files OUTSIDE src/Msg that reference the
+     * carrier in code — either wiring leg at once: an emission (`new X(` or
+     * `X::factory(`) or a dispatch (`X::class`, `instanceof X`).
+     *
+     * [review console-msg-019] added this map. The Transcode/Transcoding
+     * prefix split pin needs to know WHICH consumer owns a carrier, not merely that
+     * some consumer exists: the emitted/handled booleans above answer the
+     * wiring question and are structurally blind to the domain question. The
+     * exclusion is the whole src/Msg tree rather than the carrier's own file
+     * (as foundIn does) on purpose — a sibling envelope composing a carrier
+     * is not the bounded context that consumes it. Word-boundary safety is
+     * the same as the class header documents: imports (`use ...\X;`) and
+     * docblock prose never satisfy these patterns.
+     *
+     * @param array<string, string> $srcFiles
+     * @param string $ownDir src/Msg directory (consumer-exclusion anchor)
+     * @param list<string> $names
+     * @return array<string, list<string>> carrier short name => sorted consumer basenames
+     */
+    public static function consumerMap(array $srcFiles, string $ownDir, array $names): array
+    {
+        $out = [];
+        $ownPrefix = rtrim($ownDir, '/') . '/';
+        foreach ($names as $name) {
+            $pattern = '/\bnew\s+\\\\?(?:[A-Za-z0-9_\\\\]*\\\\)?' . $name . '\s*\('
+                . '|\b' . $name . '::[A-Za-z_]'
+                . '|\binstanceof\s+\\\\?(?:[A-Za-z0-9_\\\\]*\\\\)?' . $name . '\b/';
+            $found = [];
+            foreach ($srcFiles as $path => $code) {
+                if (str_starts_with($path, $ownPrefix)) {
+                    continue;
+                }
+                if (preg_match($pattern, $code) === 1) {
+                    $found[] = basename($path);
+                }
+            }
+            sort($found);
+            $out[$name] = array_values(array_unique($found));
+        }
+        return $out;
+    }
+
+    /**
      * Per-carrier "test code touches it" map, with the harness's own two
      * files removed so its data tables cannot vouch for themselves.
      *
