@@ -3793,9 +3793,18 @@ final class App implements Model
     /**
      * Apply a settings change: persist the new theme + slideshow interval
      * locally (throws on I/O failure), then sync to the server (a failure is
-     * reported via toast and the local write is the source of truth). Switch
-     * the live theme and pop the Settings frame so the user returns to the
-     * screen they opened it from. The theme applies LIVE because {@see baseView()}
+     * reported via toast). The local write rules THIS session only — there is
+     * no last-write-wins reconcile: the timestamp law that would need one is
+     * owner-blocked on a server API change (the settings GET carries no
+     * timestamp) [S-shell-010], so the shipped law stands: the next SUCCESSFUL
+     * boot merge is server-wins — {@see Config::withServerSettings()}
+     * re-applies the server's copy over the local file and restoresCmd
+     * persists it — and a theme this PUT failed to deliver is LOST on that
+     * boot, newest local value notwithstanding. Only a boot whose settings
+     * fetch FAILS keeps the local theme. Both arms are pinned by
+     * tests/Config/ConfigBootThemeLawTest.php. Switch the live theme and pop
+     * the Settings frame so the user returns to the screen they opened it
+     * from. The theme applies LIVE because {@see baseView()}
      * re-applies $this->theme each render; the new interval flows into future
      * {@see openPhoto()} pushes via $this->config.
      *
@@ -3845,9 +3854,13 @@ final class App implements Model
             ];
         }
 
-        // Best-effort sync to the server: fire the PUT and toast on failure. The
-        // local write above is the source of truth; a server failure means the next
-        // boot will re-fetch and reconcile the user's most recently saved values.
+        // Best-effort sync to the server: fire the PUT and toast on failure.
+        // The local write above is NOT a durable source of truth [S-shell-010]:
+        // no reconcile exists — the next successful boot merge is server-wins
+        // (Config::withServerSettings + restoreCmd's save), so a theme this
+        // PUT failed to deliver is overwritten by the server's stale copy on
+        // that boot; only a boot whose fetch fails keeps the local value.
+        // Both arms pinned by tests/Config/ConfigBootThemeLawTest.php.
         // Capture $newConfig (not $this) so we send the exact values that were
         // saved — its theme is the wire value from the picker (see above): a
         // canonical id, or an unknown server slug riding verbatim so the save
