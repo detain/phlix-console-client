@@ -18,10 +18,15 @@ use PHPUnit\Framework\TestCase;
  * and then onto `[]`, which routes every command to `help` with exit 0 — a
  * silent wrong answer in exactly the state the fallback claims to serve,
  * because ONE ini switch (register_argc_argv) gates both carriers together:
- * `php -d register_argc_argv=0` strips both on 8.3 and 8.5 alike (leg 2
- * measures it). The CLI SAPI forces the switch On at startup, so the plain
- * launch path (leg 1) is what CI's 8.5 legs actually ran — and what the old
- * line could never be observed helping.
+ * on 8.3 `php -d register_argc_argv=0` strips both at once (measured; the ini
+ * file ships it `Off` at /etc/php/8.3/cli/php.ini:690 yet the CLI forces it
+ * On, so a plain launch still sees argv). On 8.5 the CLI registers both
+ * carriers whatever the switch says — even the `-d` override leaves them
+ * populated (measured) — so the blind state there is reached only by a
+ * non-CLI SAPI or a harness that unsets both. Leg 2 pins the refusal through
+ * an include driver that unsets both carriers, the one construction that
+ * reaches the empty state identically on 8.3 and 8.5; leg 1 pins that the
+ * plain launch — what CI's legs actually run — still dispatches.
  *
  * The cure is a loud refusal (exit 2 naming register_argc_argv, Composer's
  * own handling), so leg 2 pins the refusal and leg 3 pins the law that made
@@ -35,6 +40,8 @@ final class BinPhlixArgvGuardTest extends TestCase
 
     private ?string $driver = null;
 
+    private ?string $blindDriver = null;
+
     protected function setUp(): void
     {
         $this->entrypoint = dirname(__DIR__) . '/bin/phlix';
@@ -45,6 +52,10 @@ final class BinPhlixArgvGuardTest extends TestCase
         if ($this->driver !== null) {
             @unlink($this->driver);
             $this->driver = null;
+        }
+        if ($this->blindDriver !== null) {
+            @unlink($this->blindDriver);
+            $this->blindDriver = null;
         }
         parent::tearDown();
     }
@@ -89,12 +100,26 @@ final class BinPhlixArgvGuardTest extends TestCase
 
     public function testTheArgvBlindStateRefusesLoudlyInsteadOfPaintingHelp(): void
     {
-        $result = $this->launch([PHP_BINARY, '-d', 'register_argc_argv=0', $this->entrypoint, 'version']);
+        // The blind state is ONE state: both carriers gone together. On 8.3 a
+        // `-d register_argc_argv=0` launch reaches it, but on 8.5 the CLI
+        // registers argv regardless of the switch (measured), so that route
+        // only convicts half the matrix. An include driver that unsets both
+        // carriers reaches the identical empty state on both platforms — the
+        // same shape a non-CLI SAPI or a clobbering harness produces — and is
+        // what the guard exists for.
+        $this->blindDriver = sys_get_temp_dir() . '/phlix-argv-blind-' . bin2hex(random_bytes(6)) . '.php';
+        file_put_contents(
+            $this->blindDriver,
+            "<?php\nunset(\$argv);\nunset(\$_SERVER['argv']);\ninclude "
+            . var_export($this->entrypoint, true) . ";\n",
+        );
+
+        $result = $this->launch([PHP_BINARY, $this->blindDriver]);
 
         self::assertSame(
             2,
             $result['exit'],
-            'with register_argc_argv forced Off, both carriers are gone at once — the boot must refuse, never exit 0',
+            'with both carriers gone at once, the boot must refuse, never exit 0',
         );
         self::assertStringContainsString('cannot see its command line', $result['err']);
         self::assertStringContainsString(
