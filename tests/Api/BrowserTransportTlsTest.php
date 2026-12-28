@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Api;
 
 use Phlix\Console\Api\BrowserTransport;
+use Phlix\Console\Api\ReactHttpBrowser;
 use PHPUnit\Framework\TestCase;
 use React\Http\Browser;
 use React\Http\Client\Client as HttpClient;
@@ -197,7 +198,11 @@ final class BrowserTransportTlsTest extends TestCase
      */
     private static function builtTlsContext(BrowserTransport $transport): array
     {
-        $browser = (new \ReflectionProperty(BrowserTransport::class, 'browser'))->getValue($transport);
+        $seam = (new \ReflectionProperty(BrowserTransport::class, 'browser'))->getValue($transport);
+        self::assertInstanceOf(ReactHttpBrowser::class, $seam);
+        // The transport now holds the HttpBrowser seam; unwrap the adapter to
+        // reach the vendor Browser whose connector chain carries the TLS floor.
+        $browser = (new \ReflectionProperty(ReactHttpBrowser::class, 'browser'))->getValue($seam);
         self::assertInstanceOf(Browser::class, $browser);
         $transaction = (new \ReflectionProperty(Browser::class, 'transaction'))->getValue($browser);
         self::assertInstanceOf(Transaction::class, $transaction);

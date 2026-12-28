@@ -6,6 +6,7 @@ namespace Phlix\Console\Tests\Api;
 
 use Phlix\Console\Api\BrowserTransport;
 use Phlix\Console\Api\NetworkError;
+use Phlix\Console\Api\ReactHttpBrowser;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use React\EventLoop\Loop;
@@ -144,7 +145,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
     {
         $port = $this->bindThenClosePort();
         $connector = $this->countingConnector();
-        $transport = new BrowserTransport(new Browser($connector));
+        $transport = new BrowserTransport(new ReactHttpBrowser(new Browser($connector)));
 
         $error = null;
         try {
@@ -168,7 +169,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
     {
         $port = $this->bindThenClosePort();
         $connector = $this->countingConnector();
-        $transport = new BrowserTransport(new Browser($connector));
+        $transport = new BrowserTransport(new ReactHttpBrowser(new Browser($connector)));
 
         $error = null;
         try {
@@ -202,7 +203,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
         $requests = 0;
         $this->startOversizedLengthServer($requests);
         $connector = $this->countingConnector();
-        $transport = new BrowserTransport(new Browser($connector));
+        $transport = new BrowserTransport(new ReactHttpBrowser(new Browser($connector)));
 
         $error = null;
         $start = microtime(true);
@@ -245,7 +246,7 @@ final class BrowserTransportTest extends \PHPUnit\Framework\TestCase
         $requests = 0;
         $this->startOversizedStreamServer($requests);
         $connector = $this->countingConnector();
-        $transport = new BrowserTransport(new Browser($connector));
+        $transport = new BrowserTransport(new ReactHttpBrowser(new Browser($connector)));
 
         $error = null;
         $start = microtime(true);

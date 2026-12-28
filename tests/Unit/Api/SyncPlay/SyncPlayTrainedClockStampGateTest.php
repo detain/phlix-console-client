@@ -97,7 +97,7 @@ final class SyncPlayTrainedClockStampGateTest extends TestCase
      * A TimeSync over one scripted clock shared with the test, so the age
      * leg is a plain variable the arms move past the bound exactly.
      *
-     * @return array{TimeSync, \Closure(): int} estimator and its clock reader
+     * @return array{TimeSync, \Closure(int): void} estimator and its clock advancer
      */
     private function scriptedSync(): array
     {

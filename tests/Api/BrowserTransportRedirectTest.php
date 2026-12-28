@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests\Api;
 
 use Phlix\Console\Api\BrowserTransport;
+use Phlix\Console\Api\HttpBrowser;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
-use React\Http\Browser;
 use React\Http\HttpServer;
 use React\Http\Message\Response;
+use React\Promise\PromiseInterface;
 use React\Socket\SocketServer;
 use Phlix\Console\Tests\Support\PromiseHarness;
 
@@ -212,23 +213,30 @@ final class BrowserTransportRedirectTest extends TestCase
     }
 
     /**
-     * A scripted {@see Browser} seam: every requested URL is recorded, the
+     * A scripted {@see HttpBrowser} seam: every requested URL is recorded, the
      * first hop answers the configured redirect and any later hop answers 200.
-     * The transport clones it through its `with*` chain, so the recording
-     * target is an {@see \ArrayObject} (shared across the clone) and the
-     * scalar config is set BEFORE the transport is built.
+     * The transport's `with*` chain returns the double itself (the seam law the
+     * production Browser satisfies by cloning), so the recording target is an
+     * {@see \ArrayObject} and the scalar config is set BEFORE the transport
+     * is built. The double implements the seam instead of extending the
+     * phpdoc-@final vendor Browser (S448: no @final subclassing, no baseline).
      *
      * @param \ArrayObject<int,string> $seen
      */
-    private function scripted(\ArrayObject $seen, string $fromUrl, string $redirectTo): Browser
+    private function scripted(\ArrayObject $seen, string $fromUrl, string $redirectTo): HttpBrowser
     {
-        $fake = new class () extends Browser {
+        $fake = new class () implements HttpBrowser {
             /** @var \ArrayObject<int,string> */
             public \ArrayObject $seen;
             public string $fromUrl = '';
             public string $redirectTo = '';
 
-            public function request($method, $url, array $headers = array(), $body = '')
+            /**
+             * @param array<string,string> $headers
+             *
+             * @return PromiseInterface<ResponseInterface>
+             */
+            public function request(string $method, string $url, array $headers, string $body): PromiseInterface
             {
                 $this->seen[] = $url;
                 if ($url === $this->fromUrl && $this->redirectTo !== '') {
@@ -236,6 +244,26 @@ final class BrowserTransportRedirectTest extends TestCase
                 }
 
                 return \React\Promise\resolve(new Response(200, [], 'ok'));
+            }
+
+            public function withTimeout(float $timeout): HttpBrowser
+            {
+                return $this;
+            }
+
+            public function withFollowRedirects(bool $followRedirects): HttpBrowser
+            {
+                return $this;
+            }
+
+            public function withRejectErrorResponse(bool $obeySuccessCode): HttpBrowser
+            {
+                return $this;
+            }
+
+            public function withResponseBuffer(int $maximumSize): HttpBrowser
+            {
+                return $this;
             }
         };
         $fake->seen = $seen;

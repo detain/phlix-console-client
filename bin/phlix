@@ -491,13 +491,34 @@ function runSelftest(?string $mode): bool
     return $allPassed;
 }
 
-// PHP 8.5's php.ini ships register_argc_argv=Off, so the $argv superglobal is
-// no longer statically certain. Fall back to its other honest carrier — but
-// only when nothing has defined it: test harnesses include this seat with a
-// synthesized $argv (ExceptionProseDisplayGuardTest's PTY driver), and that
-// value must survive.
-/** @var array<int, string> $argv */
-$argv = $argv ?? ($_SERVER['argv'] ?? []);
+// The level-9 static gate no longer trusts a bare `$argv`: PHP 8.5's stock
+// php.ini ships register_argc_argv=Off, and that one switch gates BOTH
+// carriers — $argv and $_SERVER['argv'] — together, so there is no second
+// honest fallback to reach (measured: `php -d register_argc_argv=0` leaves
+// both absent on 8.3 and 8.5 alike). The CLI SAPI forces the switch On at
+// startup, which is why the plain `php bin/phlix` path — and the 8.5 CI
+// legs — always see argv; an explicit -d override, a non-CLI SAPI, or a
+// harness that unsets both reaches the empty state. There the honest
+// answer is a LOUD refusal (exit 2, the way Composer handles it), never a
+// silent degrade to `help` with exit 0. The isset-preserving form is
+// deliberate: ExceptionProseDisplayGuardTest's PTY driver includes this seat
+// with a synthesized $argv, and that value must survive.
+/** @var array<int, string>|null $argv */
+$argv = $argv ?? ($_SERVER['argv'] ?? null);
+if ($argv === null || $argv === []) {
+    $stderr = defined('STDERR') ? STDERR : fopen('php://stderr', 'wb');
+    if (is_resource($stderr)) {
+        fwrite(
+            $stderr,
+            "Error: phlix cannot see its command line: neither \$argv nor \$_SERVER['argv']\n"
+            . "is registered. Both are gated by register_argc_argv, and it is Off —\n"
+            . "the fallback carrier cannot exist in the same state that empties the\n"
+            . "first. Re-run with register_argc_argv=On (the CLI SAPI default):\n"
+            . "  php bin/phlix <command>\n",
+        );
+    }
+    exit(2);
+}
 $cmd = $argv[1] ?? 'help';
 
 /**

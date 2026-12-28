@@ -31,7 +31,7 @@ final class SyncPlayOverlayWideGlyphTest extends TestCase
 {
     private const COLS = 40;
 
-    /** @var list<string> */
+    /** @return list<string> */
     private static function lines(string $rendered): array
     {
         return explode("\n", Ansi::strip($rendered));

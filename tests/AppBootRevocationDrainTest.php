@@ -10,20 +10,15 @@ declare(strict_types=1);
 namespace Phlix\Console\Tests;
 
 use Phlix\Console\Api\ApiClient;
-use Phlix\Console\Api\Transport;
 use Phlix\Console\App;
 use Phlix\Console\Config\Config;
 use Phlix\Console\Config\ServerEntry;
 use Phlix\Console\Config\TokenStore;
 use Phlix\Console\Msg\ShowToastMsg;
+use Phlix\Console\Tests\Support\LatencyTransport;
 use Phlix\Console\Tests\Support\PromiseHarness;
 use Phlix\Console\I18n\Lang;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Message\ResponseInterface;
-use React\EventLoop\Loop;
-use React\Http\Message\Response;
-use React\Promise\Deferred;
-use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 
 /**
@@ -75,57 +70,17 @@ final class AppBootRevocationDrainTest extends TestCase
     }
 
     /**
-     * A transport that answers each revoke after a fake latency, tracking how
-     * many rows were simultaneously in flight — the gather's whole point — and
-     * the Authorization header each dial carried [review console-shell-011]:
-     * the queue row holds only a fingerprint, so the header is where a test
-     * proves the vault's secret is what reached the wire.
+     * The gather's witness: a {@see LatencyTransport} that answers each revoke
+     * after a fake latency, tracking simultaneous in-flight rows and the
+     * Authorization header each dial carried [review console-shell-011]. It is
+     * a named double (not an anonymous class behind the bare {@see \Phlix\Console\Api\Transport}
+     * interface) precisely so the `->set()/->urls/->peakInFlight` reads below
+     * resolve to real members on the phpstan-tests gate — S448 law, cured at
+     * the type, never with a suppression.
      */
-    private static function latencyTransport(): Transport
+    private static function latencyTransport(): LatencyTransport
     {
-        return new class implements Transport {
-            /** @var array<string, array{delay: float, status: int, body: string}> */
-            public array $specs = [];
-
-            /** @var list<string> */
-            public array $urls = [];
-
-            /** @var array<string, list<string>> url => Authorization headers */
-            public array $authHeaders = [];
-
-            public int $inFlight = 0;
-
-            public int $peakInFlight = 0;
-
-            public function set(string $url, float $delay, int $status, string $body): void
-            {
-                $this->specs[$url] = ['delay' => $delay, 'status' => $status, 'body' => $body];
-            }
-
-            public function send(string $method, string $url, array $headers, string $body): PromiseInterface
-            {
-                $this->urls[] = $url;
-                foreach ($headers as $name => $value) {
-                    if (strcasecmp((string) $name, 'Authorization') === 0) {
-                        $this->authHeaders[$url][] = (string) $value;
-                    }
-                }
-
-                $spec = $this->specs[$url] ?? ['delay' => 0.0, 'status' => 200, 'body' => '{}'];
-                $this->inFlight++;
-                $this->peakInFlight = max($this->peakInFlight, $this->inFlight);
-
-                $deferred = new Deferred();
-                Loop::addTimer($spec['delay'], function () use ($deferred, $spec): void {
-                    $this->inFlight--;
-                    $deferred->resolve(
-                        new Response($spec['status'], ['Content-Type' => 'application/json'], $spec['body']),
-                    );
-                });
-
-                return $deferred->promise();
-            }
-        };
+        return new LatencyTransport();
     }
 
     /**

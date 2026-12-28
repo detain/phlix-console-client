@@ -12,6 +12,7 @@ use Phlix\Console\Api\Transport;
 use Phlix\Console\Config\TokenBundle;
 use Phlix\Console\I18n\Lang;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
 use React\Http\Message\Response;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;

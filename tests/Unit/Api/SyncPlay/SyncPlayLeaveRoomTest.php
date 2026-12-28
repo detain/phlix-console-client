@@ -386,9 +386,6 @@ final class SyncPlayLeaveRoomTest extends TestCase
         self::assertSame(0, $service->getPlaybackPosition(), 'the refused echo adopts nothing');
     }
 
-    /**
-     * @param array<string, mixed> $frame
-     */
     private function dispatchGroupState(SyncPlayService $service, int $position): void
     {
         $capture = $this->captureErrorLog(static function () use ($service, $position): void {

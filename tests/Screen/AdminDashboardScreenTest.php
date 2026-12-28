@@ -188,7 +188,7 @@ final class AdminDashboardScreenTest extends TestCase
         return $out;
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return FakeTransport */
     private function bigDashboardTransport(int $n): FakeTransport
     {
         $names = [];

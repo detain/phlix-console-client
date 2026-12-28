@@ -150,14 +150,16 @@ final class BrowserTransport implements Transport
     public const ENV_TLS_CA_BUNDLE = 'PHLIX_TLS_CA_BUNDLE';
 
     /**
-     * The underlying ReactPHP HTTP Browser used to send requests.
+     * The HTTP browser seam used to send requests — the vendor ReactPHP
+     * {@see Browser} wrapped in {@see ReactHttpBrowser} on the production path,
+     * or a scripted double on the test path.
      *
      * Configured with `withRejectErrorResponse(false)` so 4xx/5xx resolve
      * instead of rejecting — only genuine transport failures reject.
      *
-     * @var Browser
+     * @var HttpBrowser
      */
-    private readonly Browser $browser;
+    private readonly HttpBrowser $browser;
 
     /**
      * Aggregate deadline (seconds) bounding one send() across ALL redirect
@@ -174,8 +176,9 @@ final class BrowserTransport implements Transport
     private readonly ?LoopInterface $loop;
 
     /**
-     * @param ?Browser        $browser              Injection seam (tests); when null a Browser is
-     *                                              built with the pinned TLS context below.
+     * @param ?HttpBrowser    $browser              Injection seam (tests); when null a Browser is
+     *                                              built with the pinned TLS context below and
+     *                                              wrapped in the seam adapter.
      * @param float           $timeoutSeconds       Per-request header timeout in seconds, defaults
      *                                              to 15.0 (restarts on each redirect hop).
      * @param ?string         $caBundle             PEM CA bundle for the pinned TLS context;
@@ -189,14 +192,14 @@ final class BrowserTransport implements Transport
      * @throws \RuntimeException When a configured CA bundle is not a readable file.
      */
     public function __construct(
-        ?Browser $browser = null,
+        ?HttpBrowser $browser = null,
         float $timeoutSeconds = 15.0,
         ?string $caBundle = null,
         ?float $totalDeadlineSeconds = null,
         ?LoopInterface $loop = null,
     ) {
         $caFile = self::resolveCaBundle($caBundle);
-        $this->browser = ($browser ?? new Browser(new Connector(['tls' => self::tlsContext($caFile)])))
+        $this->browser = ($browser ?? new ReactHttpBrowser(new Browser(new Connector(['tls' => self::tlsContext($caFile)]))))
             ->withRejectErrorResponse(false)
             ->withFollowRedirects(false)
             ->withTimeout($timeoutSeconds)

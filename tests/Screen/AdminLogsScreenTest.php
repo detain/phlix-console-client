@@ -522,6 +522,7 @@ final class AdminLogsScreenTest extends TestCase
 
         [$following, $armCmd] = $screen->update(new KeyMsg(KeyType::Char, 'f'));
         $loaded = $this->runCmd($armCmd()->cmds[0]);
+        self::assertInstanceOf(AdminLogTailLoadedMsg::class, $loaded);
         self::assertSame(0, $loaded->epoch, 'the toggle-time tail is untagged');
 
         [$settled, $tickCmd] = $following->update($loaded);

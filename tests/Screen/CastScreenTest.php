@@ -28,8 +28,8 @@ use Phlix\Console\Msg\ShowToastMsg;
 use Phlix\Console\Screen\CastScreen;
 use Phlix\Console\Tests\Api\FakeTransport;
 use Phlix\Console\Ui\Theme;
+use Phlix\Console\Tests\Support\DeadAfterDiscoveryTransport;
 use PHPUnit\Framework\TestCase;
-use React\Http\Message\Response;
 use React\Promise\PromiseInterface;
 use SugarCraft\Core\AsyncCmd;
 use SugarCraft\Core\BatchMsg;
@@ -40,8 +40,6 @@ use SugarCraft\Core\Msg\WindowSizeMsg;
 use SugarCraft\Core\TickRequest;
 use SugarCraft\Toast\ToastType;
 use Phlix\Console\Tests\Support\PromiseHarness;
-
-use function React\Promise\resolve;
 
 final class CastScreenTest extends TestCase
 {
@@ -342,34 +340,12 @@ final class CastScreenTest extends TestCase
      * every later request — the dead-HTTP-stack shape the wrap must normalize
      * into a rejection instead of letting escape the command. Safe today only
      * because ApiClient::send() never sync-throws; the wrap is what keeps the
-     * next edit from being the one that does.
+     * next edit from being the one that does. Named double so the
+     * `$transport->requests` reads resolve to a real member (S448).
      */
-    private function deadAfterDiscovery(): Transport
+    private function deadAfterDiscovery(): DeadAfterDiscoveryTransport
     {
-        return new class implements Transport {
-            /** @var list<array{method:string,url:string,headers:array<string,string>,body:string}> */
-            public array $requests = [];
-
-            public function send(string $method, string $url, array $headers, string $body): PromiseInterface
-            {
-                $this->requests[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
-                $leg = count($this->requests);
-                if ($leg <= 4) {
-                    $key = $leg === 4 ? 'renderers' : 'devices';
-                    $row = $leg === 4
-                        ? ['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']
-                        : ['device_id' => 'dev-' . $leg, 'name' => 'Device ' . $leg];
-
-                    return resolve(new Response(
-                        200,
-                        ['Content-Type' => 'application/json'],
-                        (string) json_encode([$key => [$row]]),
-                    ));
-                }
-
-                throw new \RuntimeException('the HTTP stack is dead');
-            }
-        };
+        return new DeadAfterDiscoveryTransport();
     }
 
     public function testASyncThrowingCastSendLandsAsAFailedMsgNotARawThrow(): void
