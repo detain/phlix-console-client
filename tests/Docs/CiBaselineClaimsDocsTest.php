@@ -79,6 +79,10 @@ final class CiBaselineClaimsDocsTest extends TestCase
         ['ci.yml', '/development-dependency exclusion/', 'exact', 1, '/slice is not neutered/', 1],
         ['ci.yml', '/php-version: \'8\.3\'/', 'start', 2, null, 1],
         ['ci.yml', '/php scripts\/security-audit-check\.php/', 'start', 1, null, 1],
+        // ---- ci.yml (the "coverage" gate, S-screens-061) ----
+        ['ci.yml', '/coverage: pcov/', 'start', 2, null, 1],
+        ['ci.yml', '/--coverage-clover coverage\.xml/', 'start', 1, null, 1],
+        ['ci.yml', '/php scripts\/coverage-threshold-check\.php/', 'start', 1, null, 1],
         // ---- build.yml (the "Build Gates" section) ----
         ['build.yml', '/composer install --no-dev/', 'start', 1, null, 1],
         ['build.yml', '/run: box compile/', 'start', 1, null, 1],
@@ -204,11 +208,11 @@ final class CiBaselineClaimsDocsTest extends TestCase
         // The filed major's four phantom-gate fictions, pinned in cured state.
         foreach (
             [
-            'No coverage threshold is enforced today.',
+            'No coverage threshold is enforced in `phpunit.xml.dist`',
             '**Not** bare',
             'Bare `ORIGINAL` is deliberately **not** matched',
             '**no `help` invocation**',
-            'no coverage gate runs in CI today',
+            'no coverage gate ran in CI between then and 2026-12-28',
             ] as $phrase
         ) {
             self::assertStringContainsString(

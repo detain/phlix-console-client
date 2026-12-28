@@ -54,15 +54,25 @@ The run is governed by `phpunit.xml.dist`, which sets `failOnWarning="true"`
 and `failOnRisky="true"` (`phpunit.xml.dist:7-8`): a PHP warning or a risky
 test is a red build.
 
-**No coverage threshold is enforced today.** The C9 baseline carried a global
-line-coverage floor of **66%** and a `src/Screen/PlayerScreen.php` per-file
-floor of **70%** via a `<threshold>` block in `phpunit.xml.dist` (added at
-`5e71b9d`, C9.1). PHPUnit 11 schema validation rejected that element and
-`failOnWarning` turned the config warning into a hard failure, so the threshold
-was removed by `09b4228` (2026-08-22) and the cobertura report together with it
-(`0e3dbce`, same day — no workflow consumed the artifact). The test job still
-sets up `coverage: pcov` (`ci.yml:26`), but no CI step fails on coverage
-anymore. Any future floor must live in an executable gate, not in this doc.
+**No coverage threshold is enforced in `phpunit.xml.dist` — and one now runs in
+CI.** The C9 baseline carried a global line-coverage floor of **66%** and a
+`src/Screen/PlayerScreen.php` per-file floor of **70%** via a `<threshold>` block
+in `phpunit.xml.dist` (added at `5e71b9d`, C9.1). PHPUnit 11 schema validation
+rejected that element and `failOnWarning` turned the config warning into a hard
+failure, so the threshold was removed by `09b4228` (2026-08-22) and the cobertura
+report together with it (`0e3dbce`, same day — no workflow consumed the
+artifact). The test job still sets up `coverage: pcov` (`ci.yml:26`) and still
+runs no coverage step of its own: between then and [review console-screens-063 /
+S-screens-061] no CI step failed on coverage at all. The floor now lives in its
+own job,
+`### coverage` below, because a threshold element in `phpunit.xml.dist` cannot
+come back: `deps.yml` runs the same bare suite under `coverage: none`
+(`deps.yml:48`), and a configured report forces collection there too, which
+PHPUnit reports as the warning "No code coverage driver available" — red under
+`failOnWarning`. `tests/Docs/CiBaselineClaimsDocsTest.php` keeps pinning that
+element's absence, so the floor stays an executable gate rather than a config
+line. Any future change to the floor value moves `DEFAULT_MIN_COVERAGE` in
+`scripts/coverage-threshold-check.php` and the prose below in the same change.
 
 **Failure means:** the test suite is broken, or a warning/risky test appeared.
 
@@ -141,14 +151,43 @@ loading, object graph wiring (including that `PlayerScreen`'s
 
 **Failure means:** Application fails to boot or its self-test fails.
 
+### coverage — "Coverage Floor" (postdates C9, review console-screens-063)
+
+One job on PHP 8.3 (`ci.yml:268`) that installs the `pcov` driver (`ci.yml:270`),
+runs the **whole** suite into a Clover report —
+`vendor/bin/phpunit --coverage-clover coverage.xml` (`ci.yml:279`) — and then
+asserts the floor with `php scripts/coverage-threshold-check.php coverage.xml`
+(`ci.yml:286`). The enforced number is that script's `DEFAULT_MIN_COVERAGE`,
+**90%** of statements; `MIN_COVERAGE=…` overrides it per run.
+
+Two reasons it is a job and not a `phpunit.xml.dist` element, both recorded in
+that file's own comments: a configured coverage report forces collection in every
+workflow that loads it, and `deps.yml` runs the same bare suite under
+`coverage: none` (`deps.yml:48`), so PHPUnit reports "No code coverage driver
+available" as a phpunit warning and `failOnWarning` makes that red — the
+regression `0e3dbce` removed. The whole-suite (not per-shard) leg is deliberate:
+a floor measured on half the tests is a different quantity than the one enforced.
+
+Every inability to measure exits 1 rather than skipping — a missing report, an
+empty report, unparseable XML, a missing or non-numeric metric, a zero-statement
+report, an internally inconsistent one. `tests/Unit/CoverageThresholdCheckTest.php`
+drives each arm as a real subprocess against planted reports, and
+`tests/Unit/Screen/ScreenSuiteInventoryTest.php` pins the screen→suite inventory
+this job's floor is the numeric half of. Do NOT add `|| true`, a conditional or
+`continue-on-error` to either step: a gate that cannot measure must not look
+clean (the phlix-server post-mortem in the script's header is the precedent).
+
+**Failure means:** statement coverage fell below 90%, or the gate could not
+measure the run at all.
+
 ### composer-audit — "Security Audit" (postdates C9, S246)
 
-`php scripts/security-audit-check.php` (`ci.yml:280`) audits the **whole**
+`php scripts/security-audit-check.php` (`ci.yml:324`) audits the **whole**
 `composer.lock` (runtime AND development dependencies) against advisories.
-Single job on PHP 8.3 (`ci.yml:274`). It must remain the **last job in the
+Single job on PHP 8.3 (`ci.yml:318`). It must remain the **last job in the
 file**: `tests/Unit/SecurityAuditCheckTest.php` slices ci.yml from
 `composer-audit:` to EOF and fails on exclusion, `continue-on-error`, or any
-neutering wrap (`ci.yml:257-262`).
+neutering wrap (`ci.yml:301-306`).
 
 **Failure means:** an advisory landed in the lock, or the gate was weakened.
 
@@ -219,7 +258,8 @@ pushed; cutting the first one is an owner action, see
 | smoke                        | ✓   | ✓   | ✓   | ✓ |
 | i18n                         | ✓   | —   | —   | single-version job (`ci.yml:173`) |
 | vendor-patches               | runner-default PHP — no setup-php step | | | |
-| composer-audit (Security Audit) | ✓ | — | — | single-version job (`ci.yml:274`) |
+| coverage (Coverage Floor)    | ✓   | —   | —   | single-version job (`ci.yml:268`) |
+| composer-audit (Security Audit) | ✓ | — | — | single-version job (`ci.yml:318`) |
 
 All jobs with a matrix use `fail-fast: false` — all PHP versions run to
 completion regardless of individual job results. `build.yml` runs its phar job
@@ -272,7 +312,7 @@ overall workflow conclusion.
 |---------------------|--------|
 | Global line cover   | 67.53% |
 | PlayerScreen cover  | See phpunit.xml.dist |
-| Coverage floor      | 66% global / 70% PlayerScreen — **historical**: floor enforcement was removed 2026-08-22 (`09b4228`/`0e3dbce`); no coverage gate runs in CI today. See "test (PHPUnit)" above. |
+| Coverage floor      | 66% global / 70% PlayerScreen — **historical**: that phpunit `<threshold>` enforcement was removed 2026-08-22 (`09b4228`/`0e3dbce`), and no coverage gate ran in CI between then and 2026-12-28, when the statement floor in `scripts/coverage-threshold-check.php` became the live gate. See "coverage" above. |
 
 *(Dated snapshot of the measurement taken when the C9.1 floors were set; the
 figures themselves are kept verbatim as history.)*

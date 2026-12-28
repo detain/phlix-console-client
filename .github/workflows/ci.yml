@@ -241,6 +241,50 @@ jobs:
           PHLIX_SERVER_URL=http://127.0.0.1:8099 php bin/phlix run --selftest
         working-directory: ${{ github.workspace }}
 
+  # [review console-screens-063 / S-screens-061] the coverage floor, as an
+  # EXECUTABLE gate. Both this file's history and `phpunit.xml.dist` say the same
+  # thing about where a floor must NOT live: a configured <report> or <threshold>
+  # in phpunit.xml.dist forces collection in every workflow that loads that file,
+  # and `deps.yml` runs the same bare suite under `coverage: none`
+  # (deps.yml:48) — PHPUnit then emits "No code coverage driver available" as a
+  # phpunit WARNING and `failOnWarning="true"` makes that red. That is the
+  # regression `0e3dbce` removed on 2026-08-22, and
+  # tests/Docs/CiBaselineClaimsDocsTest pins the element's absence. So the floor
+  # rides the command line of a job that HAS a driver, and `phpunit.xml.dist`
+  # stays driver-agnostic.
+  #
+  # The value gated is `scripts/coverage-threshold-check.php`'s
+  # DEFAULT_MIN_COVERAGE; tests/Unit/CoverageThresholdCheckTest.php proves every
+  # inability to measure exits 1 rather than skipping.
+  coverage:
+    name: Coverage Floor
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@4424c9aab975b57bd706ee5a39c6b4334d6e4f60
+        with:
+          php-version: '8.3'
+          extensions: gd, pcntl, posix
+          coverage: pcov
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run the whole suite with Clover coverage
+        # The WHOLE suite, not a matrix shard: a floor measured on half the
+        # tests is a different number than the one this gate enforces. pcov is
+        # loaded above, so collection has a driver and no warning can fire.
+        run: vendor/bin/phpunit --coverage-clover coverage.xml
+
+      - name: Assert the coverage floor
+        # Loud by contract. Do NOT add `|| true`, a conditional or
+        # continue-on-error: a gate that cannot measure must fail, not skip —
+        # that silent-skip is the entire reason phlix-server's MIN_COVERAGE=40
+        # gated nothing for years (its header documents the post-mortem).
+        run: php scripts/coverage-threshold-check.php coverage.xml
+
   # S246 whole-lock security audit gate (see the header of
   # scripts/security-audit-check.php for the full policy and its reasoning).
   #
