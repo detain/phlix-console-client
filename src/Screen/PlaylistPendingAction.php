@@ -17,6 +17,14 @@ use Phlix\Console\Ui\DisplayCells;
  * A destructive playlist action that has been armed and is awaiting an inline
  * typed confirmation on the PlaylistsScreen's status line.
  * Immutable.
+ *
+ * Kept local with a pointer [review console-shell-034, S-shell-035]: one of the
+ * three PendingAction copies the canonical
+ * {@see \Phlix\Console\Ui\ConfirmGate} exists to end — see L-11 in
+ * docs/dev/upstream-lifts.md for the in-repo lift (parity pin first, then fold
+ * onto the gate's `typedAutoFire()` factory with the entity as payload). The
+ * duplication is intentional and census-visible until that lane runs, not a
+ * silent fork.
  */
 final readonly class PlaylistPendingAction
 {

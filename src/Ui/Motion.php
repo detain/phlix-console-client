@@ -17,6 +17,12 @@ namespace Phlix\Console\Ui;
  * caller that owns the Config (the App shimmer gate). When disabled the
  * skeleton renders a static (phase-0) placeholder and the App never arms the
  * shimmer tick.
+ *
+ * Kept local with a pointer [review console-shell-034, UPSTREAM-008]: the
+ * env-gate half is a registered lift candidate, L-3 in
+ * docs/dev/upstream-lifts.md — the day it lands in the vendor this
+ * class becomes a thin adapter. The `no_motion` config twin is app policy and
+ * stays here either way.
  */
 final class Motion
 {

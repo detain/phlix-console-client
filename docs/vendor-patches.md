@@ -69,7 +69,9 @@ the world moves without the prose.
 
 ## Upstream Report Items (write-ups only — no vendor patches)
 
-Four sugar-core/vendor behaviors this app compensates for locally. Neither
+Four sugar-core/vendor behaviors this app compensates for locally, plus one
+sugar-forms gap (item 5) that was registered here [review console-shell-034]
+because it had existed only inside a class docblock. Neither
 patching nor silent divergence is the answer (the policy above forbids the
 first; the estate width-drift law forbids the second); these are the records to
 carry to upstream issues so the fixes land where they belong.
@@ -119,3 +121,19 @@ carry to upstream issues so the fixes land where they belong.
    A–Z bucket rail (dimmed empty letters, current-letter highlight) is ever
    generalized out of a console-style app into a sugarcraft package, adopt it
    and delete the adapter — the shape pins redden the suite exactly then.
+5. **`Form` exposes no resolution hooks** [review console-shell-034,
+   UPSTREAM-007]. sugar-forms' `Form::update()` returns a model array and
+   bubbles `Cmd::quit()` when the user submits or aborts, but offers no
+   `onSubmit()` / `onAbort()` (or an `embedded()` view) for a host that wants
+   to keep the form inline and intercept the resolution beside the command
+   that produced it. The console pays for the gap twice:
+   `Phlix\Console\Ui\EmbeddedForm` is "INTERIM BY DESIGN" — a drive skeleton
+   ten admin screens consolidate onto — and `Phlix\Console\Ui\FilterBar`
+   hand-rolls a second, parallel focus/edit machine for the same reason.
+   Upstream ask: expose the resolution hooks (or an embeddable view); when
+   they land, `EmbeddedForm` peels into the vendor and FilterBar's chips map
+   onto a Select-like field, with the current FilterBar tests kept as the
+   parity oracle. Ruling [seat S-shell-035, owner `go`]: keep both local with
+   pointers until the hooks exist — rebuilding FilterBar against today's Form
+   would only drive a third interim dialect. See L-8 in
+   `docs/dev/upstream-lifts.md` for the decision record.

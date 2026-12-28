@@ -21,6 +21,21 @@ use SugarCraft\Style\Style;
  * hand-rolled screen dialects (y/n, type-and-autofire, type-and-Enter-submit)
  * and the near-identical per-screen confirm VOs (the PendingAction family)
  * that this gate replaces.
+ *
+ * MIGRATION CENSUS [review console-shell-034, S-shell-035]: the replacement is
+ * NOT complete. Fourteen screens route through this gate — thirteen host the
+ * armed slot via {@see \Phlix\Console\Screen\HostsConfirmGate} and
+ * AdminDuplicatesScreen holds the field directly — but three media VOs still
+ * hand-roll the typed-word machine —
+ * {@see \Phlix\Console\Screen\CollectionPendingAction},
+ * {@see \Phlix\Console\Screen\PlaylistPendingAction} and
+ * {@see \Phlix\Console\Screen\HistoryClearPendingAction} — each with its own
+ * `word()` / `isConfirmed()` / `withTyped()` and none of this gate's
+ * backspace, stray-key, mismatch-sentence or chord-rejection arms. They are
+ * kept-local pending the in-repo lift recorded as L-11 in
+ * docs/dev/upstream-lifts.md, and each carries a pointer here; the
+ * duplication is intentional and census-visible, not a silent fork.
+ *
  * A screen arms a gate (via the factories below), renders {@see self::prompt()}
  * (or the pieces), and funnels every key while armed through
  * {@see self::handleKey()} — the screens keep only their fire/cancel policies.

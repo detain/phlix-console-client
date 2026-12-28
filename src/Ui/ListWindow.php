@@ -18,6 +18,13 @@ namespace Phlix\Console\Ui;
  * cure is to window the list around the selection — the exact formula
  * {@see Table::scrollY()} has used for windowed tables since M-CONSOLE-75,
  * single-sourced here so plain lists and tables cannot drift apart.
+ *
+ * Kept local with a pointer [review console-shell-034, UPSTREAM-009]: this is
+ * the strongest lift candidate on the registry, L-4 in
+ * docs/dev/upstream-lifts.md — pure integer math with zero console
+ * types, awaiting the vendor home (sugar-core Util\Viewport or sugar-table).
+ * Until then this class is the estate copy every console list must route
+ * through; the lift follows the registry's three laws, not a silent fork.
  */
 final class ListWindow
 {

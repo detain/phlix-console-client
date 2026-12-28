@@ -16,6 +16,17 @@ use Phlix\Console\Ui\DisplayCells;
 /**
  * Tracks the typed "delete" confirmation for a collection deletion.
  * Immutable.
+ *
+ * Kept local with a pointer [review console-shell-034, S-shell-035]: this is
+ * one of the three PendingAction copies the canonical
+ * {@see \Phlix\Console\Ui\ConfirmGate} exists to end — its `word()`,
+ * `isConfirmed()` and `withTyped()` re-express the gate's typed-word tier, and
+ * it lacks the gate's backspace, stray-key, mismatch-sentence and
+ * chord-rejection arms. The in-repo lift is recorded as L-11 in
+ * docs/dev/upstream-lifts.md (parity pin first, then fold onto
+ * the gate's `typedAutoFire()` factory with the entity as payload); the
+ * duplication is intentional and census-visible until that lane runs, not a
+ * silent fork.
  */
 final readonly class CollectionPendingAction
 {

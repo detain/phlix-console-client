@@ -29,6 +29,16 @@ use Phlix\Console\Ui\ConfirmGate;
  * {@see GateBusyStates} layers the busy/error rotations on top of it.
  * Drift is pinned by
  * {@see \Phlix\Console\Tests\Unit\Screen\ScreenConcernSingleSourceTest}.
+ *
+ * MIGRATION CENSUS [review console-shell-034, S-shell-035]: this trait is the
+ * migrated half of the confirm-gate family — thirteen screens host their armed
+ * gate through it, and AdminDuplicatesScreen holds the slot directly.
+ * Three media VOs are NOT migrated and still hand-roll the typed-word machine
+ * ({@see CollectionPendingAction}, {@see PlaylistPendingAction},
+ * {@see HistoryClearPendingAction}); the in-repo lift that ends them is L-11 in
+ * docs/dev/upstream-lifts.md, gated on a parity pin because those copies lack
+ * this gate's backspace/stray-key/mismatch arms. Each keeps a pointer, so the
+ * duplication is census-visible rather than silent.
  */
 trait HostsConfirmGate
 {

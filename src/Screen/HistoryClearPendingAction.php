@@ -18,6 +18,14 @@ use Phlix\Console\Ui\DisplayCells;
  * console-screens-050]) on the WatchHistoryScreen's status line
  * [S-console-once-21]. Immutable; same typed-gate shape as
  * PlaylistPendingAction (d4b0716 law).
+ *
+ * Kept local with a pointer [review console-shell-034, S-shell-035]: one of the
+ * three PendingAction copies the canonical
+ * {@see \Phlix\Console\Ui\ConfirmGate} exists to end — see L-11 in
+ * docs/dev/upstream-lifts.md for the in-repo lift (parity pin first, then fold
+ * onto the gate's `typedAutoFire()` factory with the entity as payload). The
+ * duplication is intentional and census-visible until that lane runs, not a
+ * silent fork.
  */
 final readonly class HistoryClearPendingAction
 {

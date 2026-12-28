@@ -94,6 +94,139 @@ vendor copy passes the parity pin, `ConfirmGate` stays the shipped implementatio
 and screens keep routing through it; no forced local churn. The lift itself
 follows the same three laws as L-1 through L-4.
 
+### L-6 `Program` exit-teardown hook (review console-shell-034, UPSTREAM-002)
+
+`src/App.php` (`armExitSignals()` + `armSignalTeardown()`, the region S-shell-024
+owns) re-arms SIGINT/SIGTERM/SIGHUP/SIGQUIT itself because sugar-core owns no
+stop-path cleanup hook: `stopProgram` and the `QuitMsg` arm are just
+`running=false` + `loop->stop()`, and `run()`'s finally restores only the
+TERMINAL. The compensation is correct today but fragile by construction — it
+mirrors the shape of a private vendor method, and every app whose frames own
+subprocesses must duplicate the whole ordering contract to avoid the
+stranded-terminal class it guards against.
+
+Decision recorded [seat S-shell-035, owner ruling `go` (RULINGS.tsv:228)]:
+**fund upstream**. The ask is a model-teardown hook in `Program` that runs on
+EVERY exit path (in-loop stop, `run()` return, and each signal disposition
+including SIGQUIT) before loop unwind and terminal restore; once a vendor copy
+passes the parity pin, the app deletes its arms outright — the hook is a strict
+superset, so behavior only grows. `tests/TerminalRestoreTest.php` mirrors the
+same failure class and moves upstream with the hook. No local rewrite meanwhile:
+the arms stay the shipped implementation, and the pointer from copy to this row
+is deliberately withheld because `App.php` is outside this seat's lock (the
+re-arm region is S-shell-024's custody — one lane per copy). The adjacent
+`Route.php` stack migration below is the same root gap seen from the other side;
+one hook design resolves both rows.
+
+### L-7 `Truncate::withEllipsis` — closed by delegation (review console-shell-034, UPSTREAM-006)
+
+The finding's delta (an rtrim of trailing spaces before the ellipsis marker,
+which `Width::clipCells` lacked) was adjudicated in the sweep that shipped
+before this seat ran: since [review console__shell S-shell-034] `Truncate` is a
+one-line delegate to the vendored {@see Width::clipCells()} and the local
+re-roll of its guard/fits/budget arithmetic is deleted. The only disclosed
+shape note — `clipCells` lets whitespace stranded at the cut ride into the
+result — is the shape the extinct mb_substr family produced, so it is not a
+regression. Decision: **resolved; nothing to fund, nothing kept duplicated**.
+The class docblock carries the disclosure.
+
+### L-8 `FilterBar` drive machine vs sugar-forms (review console-shell-034, UPSTREAM-007)
+
+`src/Ui/FilterBar.php` hand-rolls a tab-cycle/focus/edit state machine while
+`src/Ui/EmbeddedForm.php` — already consolidated over `Form::update()` for ten
+admin screens — is "INTERIM BY DESIGN" pending the same vendor gap: sugar-forms
+exposes no `Form::onSubmit()` / `Form::onAbort()` (or an `embedded()` view), and
+that ask lived only in a class docblock, in NO registry file. Decision [seat
+S-shell-035, ruling `go`]: **keep local with pointer**; the hooks ask is now
+registered as item 5 of `docs/vendor-patches.md` so the vendor-maintenance lanes
+can see it. Rebuilding FilterBar as an EmbeddedForm composition is the follow-up
+once the hooks land, with the current FilterBar tests kept as the parity oracle;
+doing it now would drive a second interim dialect against a vendor Form that
+still cannot bubble its own resolution — exactly the speculative churn this seat
+forbids.
+
+### L-9 `Clock::format` — propose `Format::clock` upstream (review console-shell-034, UPSTREAM-010)
+
+`src/Ui/Clock.php` renders `m:ss`, switching to `h:mm:ss` past an hour. The
+vendored `Format::duration` is different vocabulary ("5m 12s"), so this is a
+new-method ask, not a rewrite: `Format::clock(int $seconds): string` in
+sugar-core (or a timecode value object in sugar-video). Decision [seat
+S-shell-035, ruling `go`]: **fund upstream**; `Clock` stays the shipped
+formatter with its pointer until the helper lands. The scrubber labels (L-1) are
+the same vocabulary and should share it — every TUI with a timeline needs exactly
+one such renderer.
+
+### L-10 `Capabilities::sanitizePrintable` — propose `Sanitize::printable` upstream (review console-shell-034, UPSTREAM-011)
+
+`Capabilities::sanitizePrintable()` is strictly stronger than the vendored
+`Sanitize::controlChars()`: a byte-level CR/LF/TAB pass, a fail-closed UTF-8
+repair BEFORE the regex (malformed bytes would null out every `/u` pattern), then
+a `\p{C}` sweep — while the vendor misses 0x7F and all Unicode Cf format runes
+(RLO, zero-widths) and has no repair-first step. The same recipe is re-expressed
+in `App::dispatch`'s rune filter. Decision [seat S-shell-035, ruling `go`]:
+**fund upstream** as `Sanitize::printable()`, the display-side companion to
+vendor-patches items 1/2 (the input side), shipped as a NEW method rather than a
+rewrite of `controlChars` — the Unicode sweep is a behavior change for existing
+callers. Until the vendor method lands the console copy stands as the single
+app-side filter (public and static on purpose: one filter to adopt, not private
+per-call-site copies), with its pointer below; both sites delegate the day the
+vendor helper exists.
+
+### L-11 `PendingAction` family → `Ui\ConfirmGate` — in-repo lift, migration NOT complete (review console-shell-034)
+
+Not an upstream ask: the shared layer already exists one directory over.
+`Ui\ConfirmGate` is the canonical gate and its docblock claims it replaces "the
+near-identical per-screen confirm VOs (the PendingAction family)". That claim is
+ahead of the code. Three media VOs still hand-roll the typed-word machine —
+`CollectionPendingAction`, `PlaylistPendingAction`, `HistoryClearPendingAction` —
+each carrying its own `word()` (the same `Lang::t('confirm.word.delete')` one
+liner, pinned twice by `word:22c80e3c9847` in
+`tests/Unit/Screen/ScreenConcernSingleSourceTest.php`), its own `isConfirmed()`
+with the non-empty belt, and its own `withTyped()` display-cell budget. Six
+screens (Collections, Playlists, Servers, InviteLinks, FederationShares,
+WatchHistory) drive those copies with `$pending->withTyped($msg->rune)` at the
+key switch instead of `handleKey()`.
+
+The copies are strictly WEAKER than the gate, not merely parallel: none of them
+has `withBackspace()`, the stray-key posture, `mismatchSentence()` or
+modifier-chord rejection. So collapsing them is a behavior change (a mistyped
+Delete today strands the buffer; the gate would edit it back), and law 1 forbids
+a lift that rewrites behavior without a parity table first.
+
+Decision recorded [seat S-shell-035, owner ruling `go`]: **lift into this repo's
+shared layer**, sequenced — parity pin on the three VOs' rendered prompts and
+exact-match arms first, then fold each VO onto `ConfirmGate::typedAutoFire()`
+with the entity as `payload` (the parameter type is already `mixed`, so the
+`MediaItem` needs no vendor seam at all), then delete the local `word()`/
+`isConfirmed()`/`withTyped()` copies and re-pin the census downward. Until that
+lane runs, the VOs are kept-local and each one carries a `@see` pointer at the
+gate so the duplication is intentional and census-visible. No churn in this seat
+beyond those pointers: the pin comment already names this "follow-up debt …
+owned by the next consolidation lane", and this row is the record of who owns it
+and what blocks it.
+
+## Standing-asks index (review console-shell-034, UPSTREAM-012)
+
+Every ask this repo carries, in one place, with the file:line that pays for it.
+The fragmentation this table ends: four items lived in
+`docs/vendor-patches.md`, the widget lifts in this file, and the sugar-forms
+hooks ask in a class docblock in NO registry (now item 5 of the former).
+
+| Ask | Home | Console copy that compensates | Registered |
+| --- | --- | --- | --- |
+| `InputReader` leaks raw control bytes as Char keys | sugar-core | `App::dispatch` rune filter | vendor-patches 1 |
+| Paste-replay ownership | sugar-core | `App::pasteAsKeys()` | vendor-patches 2 |
+| `Width` emoji-presentation choice | sugar-core | `Ui\DisplayCells` (parity-pinned) | vendor-patches 3 |
+| Shareable A–Z letter rail | sugarcraft pkg | `Ui\LetterRail` | vendor-patches 4 |
+| `Form::onSubmit()` / `onAbort()` (or `embedded()`) | sugar-forms | `Ui\EmbeddedForm` ("INTERIM BY DESIGN") + hand-rolled `Ui\FilterBar` machine | vendor-patches 5 / L-8 |
+| Model teardown on every exit path, SIGQUIT included | sugar-core `Program` | `App::armExitSignals()` + `armSignalTeardown()` (S-shell-024's copy) | L-6 |
+| `Format::clock(int): string` | sugar-core `Format` | `Ui\Clock::format()` | L-9 |
+| `Sanitize::printable()` (display side) | sugar-core `Sanitize` | `Capabilities::sanitizePrintable()` | L-10 |
+| `Scrubber` / `Skeleton` / `Motion` gate / `ListWindow` clamp | sugar-tui / sugar-animation / sugar-table | `Ui\Scrubber`, `Ui\Skeleton`, `Ui\Motion`, `Ui\ListWindow` | L-1..L-4 |
+| `ConfirmGate` typed-word primitive | sugar-core `Undo\ArmedAction` | `Ui\ConfirmGate` (shipped; filed as sugarcraft/sugar-core#1) | L-5 |
+| Vendor `AtomicJsonFile` adoption (short-write, 0600 temp, stale-temp sweep, bounded lock) | sugar-core | `Config\AtomicJsonPublisher` | console-shell-034 UPSTREAM-001 — OUT of this seat's coverage (the seat names 002 and 006..012); no open queue row carries it, so the consolidation stays unbooked. Nothing decided here. |
+| `PendingAction` family collapse | this repo, `Ui\ConfirmGate` | three media VOs | L-11 |
+
 ## Related follow-up (review console-shell-027)
 
 `src/Route.php` originally justified the App's hand-rolled screen stack by a

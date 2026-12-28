@@ -18,6 +18,12 @@ namespace Phlix\Console\Ui;
  * with its documented rounding (round for float playheads, floor for chapter
  * starts, intdiv for millisecond clocks) and delegates the decomposition
  * here. Negatives clamp to 0 — no caller may render a time below zero.
+ *
+ * Kept local with a pointer [review console-shell-034, UPSTREAM-010]: the
+ * vendored `Format::duration` is different vocabulary ("5m 12s"), so the ask
+ * is a NEW `Format::clock(int $seconds): string` upstream — recorded as L-9 in
+ * docs/dev/upstream-lifts.md. This formatter is the shipped
+ * implementation until that helper lands and passes the parity pin.
  */
 final class Clock
 {

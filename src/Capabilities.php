@@ -125,6 +125,15 @@ final class Capabilities
      * Public and static on purpose: App.php and the `bin/phlix` doctor legs
      * are the intended other consumers — one filter to adopt, not private
      * per-call-site copies [S-shell-08].
+     *
+     * Kept local with a pointer [review console-shell-034, UPSTREAM-011]: this
+     * recipe is strictly stronger than the vendored `Sanitize::controlChars()`
+     * (which misses 0x7F and every Unicode Cf format rune, and has no
+     * repair-first step), so the ask is a NEW `Sanitize::printable()` upstream
+     * — the display-side companion to vendor-patches items 1/2 — recorded as
+     * L-10 in docs/dev/upstream-lifts.md. Both this method and App::dispatch's
+     * rune filter delegate the day that helper lands; rewriting them to chase
+     * upstream is not the ruling.
      */
     public static function sanitizePrintable(string $value): string
     {
