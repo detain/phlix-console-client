@@ -18,18 +18,25 @@ use PHPUnit\Framework\TestCase;
  * WHAT IT PINS: every URL the console's request-issuing code can put on the
  * SERVER wire is tuple-exact against the VENDORED phlix-server route manifest
  * (`tests/fixtures/server-route-manifest.json`, a byte-for-byte copy of
- * `@phlix/contracts` `dist/server-route-manifest.json`, 436 tuples @
- * phlix-server 7c78e57a — untagged contracts master fccfc759, re-vendored by
- * S-cononce-009 on 2026-12-25). The expected set comes from the SERVER side
+ * `@phlix/contracts` `dist/server-route-manifest.json` AS TAGGED in contracts
+ * v0.5.10 (tag peel 56d3b7fe) — 436 tuples @ phlix-server 7c78e57a, md5
+ * a03f7dfd; vendored by S-cononce-009 on 2026-12-25 from then-untagged
+ * contracts master fccfc759, and S-ctr-019 (2026-12-28, run d28ctr03) proves
+ * those bytes are now the PUBLISHED tag's — byte-identical, an honest-zero
+ * re-vendor: the file did not move, the citation rotated). The expected set
+ * comes from the SERVER side
  * only — a manifest derived from the client it checks would self-adjust and
  * pass every defect it exists to catch (S276/S279/S280 shipped because no
  * such gate existed on console).
  *
  * Why VENDORING and not a pinned dependency: phlix-contracts is pin-free (a
- * pure-PHP repo) and the manifest export lives on master AHEAD of the v0.4.4
- * tag; this is the sanctioned interim pattern — identical to mobile
- * (dc45e5c3), roku (1da0910e) and tizen (a88bd5b7). Re-adoption of the
- * contracts export replaces the copies when the next contracts tag ships.
+ * pure-PHP repo) and the console has no node_modules install path for the JS
+ * dist — the sanctioned cross-repo pattern is the byte-for-byte vendored copy
+ * (identical to mobile, roku and tizen). The tagged import path the prior note
+ * promised ("replaces the copies when the next contracts tag ships") is now
+ * MOOT for the data: the next contracts tag (v0.5.10) shipped and these
+ * copies ARE its bytes; consuming the artifact by subpath instead of by copy
+ * stays a separate estate-wide call, unchanged.
  *
  * MATCHING IS SEGMENT-EXACT, NEVER SUBSTRING: `{param}` segments are compared
  * as whole segments (client dynamic parts canonicalise to `{P}` from
@@ -358,7 +365,7 @@ final class ServerRouteManifestGateTest extends TestCase
     public function testVendoredManifestIsTheContractsArtifactByteIdentical(): void
     {
         $raw = (string) file_get_contents(self::MANIFEST_PATH);
-        self::assertSame(self::EXPECTED_MD5, md5($raw), self::GATE_ID . ': vendored manifest drifted from contracts@fccfc759');
+        self::assertSame(self::EXPECTED_MD5, md5($raw), self::GATE_ID . ': vendored manifest drifted from contracts#v0.5.10 (peel 56d3b7fe)');
 
         $manifest = self::manifest();
         self::assertSame(self::EXPECTED_SERVER_SHA, $manifest['provenance']['serverSha']);
