@@ -428,6 +428,103 @@ final class CastClientTest extends TestCase
         );
     }
 
+    public function testCastToSendBodiesCarryNoStartPositionOnAnyBackend(): void
+    {
+        // [finding console-playback-068 / S-playback-052] the wire check: the
+        // server cast bridge reads a whitelist on every send route and none of
+        // them is a start position (CastClient class header carries the full
+        // refusal). This pins the four bodies' EXACT key sets so the console
+        // cannot start shipping a position key the server would silently
+        // drop, and so the documented refusal cannot drift from the wire.
+        $transport = (new FakeTransport())
+            ->json(200, ['session_id' => 'sess-1'])
+            ->json(200, ['session_id' => 'sess-r'])
+            ->json(200, ['session_id' => 'sess-a'])
+            ->json(200, ['session_id' => 'sess-d']);
+
+        $this->hResolve($this->clientWith($transport)->castTo(
+            CastDevice::fromChromecast(['device_id' => 'cc-1', 'name' => 'TV']),
+            'item-9',
+            'http://x/stream.mp4',
+            'Heat',
+            'http://x/poster.jpg',
+            7200,
+        ));
+        $this->hResolve($this->clientWith($transport)->castTo(
+            CastDevice::fromRoku(['device_id' => 'roku-1', 'name' => 'Roku']),
+            'item-9',
+            'http://x/stream.mp4',
+            'Heat',
+            'http://x/poster.jpg',
+            7200,
+        ));
+        $this->hResolve($this->clientWith($transport)->castTo(
+            CastDevice::fromAirPlay(['device_id' => 'ap-1', 'name' => 'Apple TV']),
+            'item-9',
+            'http://x/stream.mp4',
+            'Heat',
+            'http://x/poster.jpg',
+            7200,
+        ));
+        $this->hResolve($this->clientWith($transport)->castTo(
+            CastDevice::fromDlna(['udn' => 'uuid:1', 'friendly_name' => 'Samsung TV']),
+            'item-9',
+            'http://x/stream.mp4',
+            'Heat',
+            'http://x/poster.jpg',
+            7200,
+        ));
+
+        self::assertSame(
+            ['duration', 'media_url', 'mime_type', 'title'],
+            self::sortedBodyKeys($this->body($transport, 0)),
+            'the Chromecast /cast body is exactly media_url + mime_type + title + duration',
+        );
+        self::assertSame(
+            ['media_url', 'mime_type', 'thumbnail', 'title'],
+            self::sortedBodyKeys($this->body($transport, 1)),
+            'the Roku /send body is exactly media_url + mime_type + title + thumbnail',
+        );
+        self::assertSame(
+            ['audio_url', 'content_type', 'duration'],
+            self::sortedBodyKeys($this->body($transport, 2)),
+            'the AirPlay /stream body is exactly audio_url + content_type + duration',
+        );
+        self::assertSame(
+            ['media_item_id', 'uri'],
+            self::sortedBodyKeys($this->body($transport, 3)),
+            'the DLNA /play body is exactly media_item_id + uri — the item id is session identity, not a resume key',
+        );
+
+        foreach (range(0, 3) as $i) {
+            foreach (array_keys($this->body($transport, $i)) as $key) {
+                self::assertStringNotContainsStringIgnoringCase('position', (string) $key);
+                self::assertStringNotContainsStringIgnoringCase('start', (string) $key);
+                self::assertStringNotContainsStringIgnoringCase('resume', (string) $key);
+                self::assertStringNotContainsStringIgnoringCase('offset', (string) $key);
+            }
+        }
+    }
+
+    public function testCastToSignatureCarriesNoStartPositionParameter(): void
+    {
+        // The refusal is structural, not merely "we choose not to send it":
+        // castTo() has no position-shaped parameter to thread a resume into,
+        // which is what keeps the gate honest — adding the argument is a
+        // deliberate API change, not a forgotten pass-through.
+        $names = array_map(
+            static fn (\ReflectionParameter $p): string => $p->getName(),
+            (new \ReflectionMethod(CastClient::class, 'castTo'))->getParameters(),
+        );
+
+        foreach ($names as $name) {
+            self::assertStringNotContainsStringIgnoringCase('position', $name);
+            self::assertStringNotContainsStringIgnoringCase('start', $name);
+            self::assertStringNotContainsStringIgnoringCase('resume', $name);
+            self::assertStringNotContainsStringIgnoringCase('offset', $name);
+        }
+    }
+
     // ---- pause ---------------------------------------------------------
 
     public function testPauseChromecastPostsPause(): void
@@ -669,6 +766,15 @@ final class CastClientTest extends TestCase
     }
 
     // ---- helpers -------------------------------------------------------
+
+    /** @param array<string,mixed> $body @return list<string> */
+    private static function sortedBodyKeys(array $body): array
+    {
+        $keys = array_keys($body);
+        sort($keys);
+
+        return $keys;
+    }
 
     /** @return array<string,mixed> */
     private function body(FakeTransport $transport, int $index): array

@@ -32,6 +32,25 @@ use function React\Promise\resolve;
  * Capability-gated transport verbs (DLNA resume, Roku stop, Roku/AirPlay seek)
  * resolve `''` synchronously via {@see resolve()} WITHOUT issuing a request,
  * honouring {@see CastBackend}'s capability flags.
+ *
+ * START-POSITION REFUSAL [finding console-playback-068 / S-playback-052]:
+ * casting a continuing video starts it from zero, and {@see castTo()} carries
+ * NO position argument — by wire-check, not oversight (checked against
+ * phlix-server on 2026-12-29). None of the four cast-send bridges reads a
+ * start position: ChromecastController::cast() accepts only media_url /
+ * mime_type / title / duration, RokuController::sendMedia() only media_url /
+ * mime_type / title / thumbnail, AirPlayController::stream() only audio_url /
+ * content_type / duration, and RendererListController::playTo() only
+ * media_item_id / uri / metadata. DLNA's media_item_id is session identity,
+ * not a resume key — PlayToSession::setMediaItem() zeroes the position before
+ * play(). Every controller reads a whitelist, so a position key shipped in a
+ * send body would be silently ignored: the honest refusal is to send none.
+ * The resume rail that DOES exist on the wire is the post-start seek —
+ * /seek with position_ms (Chromecast) or position_ticks (DLNA), already
+ * implemented by {@see seek()} — so a saved position is reachable only as
+ * cast-then-seek once the session exists. CastClientTest pins the four send
+ * bodies' exact key sets so this refusal and the wire cannot drift apart
+ * unnoticed.
  */
 final class CastClient
 {
@@ -229,6 +248,10 @@ final class CastClient
      * key is omitted entirely — the old hardcoded `video/mp4` lie made mkv and
      * HLS sources die device-side. DLNA never announces: the server resolves the
      * item by id.
+     *
+     * No `$startPosition` parameter exists on purpose: the server cast bridge
+     * accepts no start position on any backend — see the class header's
+     * wire-check refusal [finding console-playback-068].
      *
      * @return PromiseInterface<string>
      */

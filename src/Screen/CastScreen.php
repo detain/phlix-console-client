@@ -632,10 +632,13 @@ final class CastScreen implements Breadcrumbed, Themed
         // The device position is UNKNOWN until the first status poll lands —
         // deliberately null, not the item's total runtime [phlix-console-playback-032]:
         // seeding runtime × 1000 anchored every pre-poll arrow-seek near the
-        // end of the movie. The transport starts from the resume point (the
-        // MediaItem DTO carries no saved-progress field, so that is 0, which
-        // the readout renders as 0:00), and the null position keeps the
-        // pre-first-poll seek guard in handleTransportKey shut.
+        // end of the movie. The transport starts from zero: the server cast
+        // bridge accepts no start position on ANY backend (wire check for
+        // [finding console-playback-068], documented in CastClient's class
+        // header), so the resume position the MediaItem DTO carries cannot be
+        // threaded into the cast POST — the readout renders 0:00 until the
+        // first poll, and the null position keeps the pre-first-poll seek
+        // guard in handleTransportKey shut.
         $next->positionMs = null;
         // Arm a fresh poll generation for this device.
         $next->pollEpoch = $this->pollEpoch + 1;
