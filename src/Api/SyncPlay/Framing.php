@@ -20,6 +20,24 @@ namespace Phlix\Console\Api\SyncPlay;
  * dialect deliberately excludes (its charter is types only): the integer
  * protocol version the encoder stamps, and the dispatch-only legacy error
  * type the dispatcher arms on.
+ *
+ * SSOT PIN (finding console-playback-046, step S-playback-038): the canonical
+ * home of this framing law is now `Phlix\Shared\SyncPlay\Framing`
+ * (detain/phlix-shared, `src/SyncPlay/Framing.php`), landed on shared master
+ * with the frozen golden-vector corpus
+ * (`phlix-shared/tests/SyncPlay/__fixtures__/SyncPlayGoldenVectors.php`,
+ * vendored byte-identically at `tests/fixtures/SyncPlayGoldenVectors.php` and
+ * sha256-pinned by `tests/Unit/Api/SyncPlay/SyncPlayGoldenVectorsTest.php`,
+ * which runs it against THIS class). This file is the seat's stated
+ * "console interim: pin comments only" state: it stays the shipped twin until
+ * the shared release carrying `SyncPlay/` lands, then it flips to a thin
+ * delegating wrapper in the rider commit — the pin rotation is: shared cuts
+ * v0.61.0 (additive surface rides the next minor), console's
+ * `detain/phlix-shared` constraint + `composer.lock` move to it in a
+ * vendor-sync seat, and only then does the delegation edit land. Until that
+ * rider, any edit to the math below MUST keep
+ * `tests/Unit/Api/SyncPlay/SyncPlayGoldenVectorsTest.php` green — the corpus
+ * is the contract this twin is pinned against.
  */
 final class Framing
 {

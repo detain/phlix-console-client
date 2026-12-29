@@ -74,6 +74,33 @@ namespace Phlix\Console\Api\SyncPlay;
  *   matching pong, and the drift `timeDelta` is a monotonic difference.
  *   Wall-clock time remains the OFFSET reference (the server speaks wall
  *   time); only DURATIONS are monotonic.
+ *
+ * SSOT PIN (finding console-playback-046, step S-playback-038): the canonical
+ * home of this estimator is now `Phlix\Shared\SyncPlay\TimeSync`
+ * (detain/phlix-shared, `src/SyncPlay/TimeSync.php`) — the single source that
+ * makes the twin-divisor bug class (the server's legacy `max(1, weightSum)`
+ * crush, see computeOffset below) structurally impossible. It landed on
+ * shared master with the frozen golden-vector corpus
+ * (`phlix-shared/tests/SyncPlay/__fixtures__/SyncPlayGoldenVectors.php`),
+ * vendored byte-identically at `tests/fixtures/SyncPlayGoldenVectors.php`
+ * and sha256-pinned by `tests/Unit/Api/SyncPlay/SyncPlayGoldenVectorsTest.php`,
+ * which runs it against THIS class — every number below is the corpus's
+ * contract, pinned at this repo's post-S-playback-012/-013 tip
+ * `ad09d8d324063a6e56b82b7267316ac54dedc0fa`.
+ *
+ * This file is the seat's stated "console interim: pin comments only" state:
+ * delegation to the shared class lands in the rider commit that follows the
+ * shared release tag — the estate has no path-repo or dev-master mechanism
+ * for unreleased shared code (S-playback-14's SyncPlayDialect adoption waited
+ * on v0.55.0 for exactly this reason), and this repo pins
+ * `detain/phlix-shared: ^0.60.0`, whose installed dist carries no
+ * `SyncPlay/` namespace, so a `use Phlix\Shared\SyncPlay\TimeSync` wrapper
+ * today would fatal the battery on class-not-found. The pin rotation the
+ * release needs: shared cuts v0.61.0 (additive surface rides the next minor;
+ * the cut ritual is S-ctr-018 territory), a vendor-sync seat bumps this
+ * repo's constraint + composer.lock to ^0.61.0, and only then do these two
+ * classes flip to thin delegating wrappers — the golden-vector runner keeps
+ * the console honest across that flip untouched, byte for byte.
  */
 final class TimeSync
 {

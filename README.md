@@ -534,7 +534,7 @@ vendor/bin/phpunit   # or: composer test
 
 The video-decode test self-skips when `ffmpeg` is unavailable; the poster test
 synthesizes its own image with `gd`, so no binary fixtures ever need to be
-downloaded. The suite does carry three vendored text fixtures, each pinned by
+downloaded. The suite does carry four vendored text fixtures, each pinned by
 its own gate:
 
 - `tests/fixtures/server-route-manifest.json` — the byte-for-byte server route
@@ -548,6 +548,12 @@ its own gate:
   `SECRET_NAME_FRAGMENTS` list of the server's `SettingsMasker` that
   `tests/Api/Dto/Admin/ServerSettingTest.php` drift-pins the admin-settings
   secret belt against.
+- `tests/fixtures/SyncPlayGoldenVectors.php` — the byte-identical vendored copy
+  of the estate SSOT golden-vector corpus
+  (`phlix-shared/tests/SyncPlay/__fixtures__/SyncPlayGoldenVectors.php`, its
+  sha256 pinned by `tests/Unit/Api/SyncPlay/SyncPlayGoldenVectorsTest.php`) that
+  freezes the SyncPlay framing + clock-estimator law the server, hub and console
+  each used to re-transcribe (finding console-playback-046).
 
 ## Static analysis
 
