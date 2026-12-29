@@ -241,6 +241,129 @@ Decision recorded [seat S-api-042, owner ruling `go` (RULINGS.tsv:255)]:
   paged consumer appears in the estate; recorded as a standing ask below so
   the census sees it, funded nowhere on this board.
 
+### L-13 `WebSocketDialer` — the wss dial ceremony → sugar-ws-rpc (review console-playback-045, seat S-playback-037)
+
+The ceremony is the work that turns a canonical `ws(s)://` URL into a live,
+verified Workerman client socket: **URL** admission, the TLS stream **ctx**,
+and the auth **carrier** (subprotocol offer or request header). Its home should
+be `sugarcraft/sugar-ws-rpc`, which already owns the URL grammar as `WsUrl`.
+It is not there, and the estate's three WS clients each hand-roll it — with
+measurably different answers. This row is the drift note the seat names as the
+console interim, and the register entry for the ask.
+
+The three copies, measured at this commit:
+
+| Copy | TLS posture | CA anchor | Carrier |
+| --- | --- | --- | --- |
+| this repo: `src/Api/SyncPlay/WebSocketDialer.php:166-199` | `verify_peer`/`verify_peer_name` true and `allow_self_signed` false written down explicitly, then **restored after the caller's options merge** (:182-184) — no caller can dial an unverified socket through this door | `PHLIX_TLS_CA_BUNDLE` (`BrowserTransport::ENV_TLS_CA_BUNDLE`, `src/Api/BrowserTransport.php:150`); env beats a caller `cafile`; an unreadable bundle throws (:190-192) | split by transport: `SyncPlayService.php:1482` offers `bearer, <jwt>` on `websocketClientProtocol`, `HubRelayConsumer.php:554` sends `Authorization: Bearer` |
+| `phlix-server/src/Hub/RelayConsumer.php:1271-1313` | same two-layer form, but a **wholesale operator off-switch**: `PHLIX_RELAY_TLS_VERIFY=0` yields `verify_peer=false` + `verify_peer_name=false` + `allow_self_signed=true` (:1273-1283); its secure arm also states a `crypto_method` TLS-1.2/1.3 floor this dialer does not (:1310) | `PHLIX_RELAY_TLS_CAFILE` / `config/relay.php`, refused loud when unreadable (:1285-1302) | n/a (relay tunnel carries no auth on the upgrade) |
+| `phlix-hub/src/Federation/FederationPeerManager.php:989-993` | explicit-secure with **no escape hatch by design** — its docblock (:875-877) names the server mirror as the difference | `PHLIX_FEDERATION_CA_BUNDLE`, unreadable = dial refused at plan time | its own dial plan + admission parse (:1736, :1755) |
+
+Three env spellings of one trust anchor (`PHLIX_TLS_CA_BUNDLE` here,
+`PHLIX_RELAY_TLS_CAFILE` on the server, `PHLIX_FEDERATION_CA_BUNDLE` on the
+hub), and three different statements of "verification is on" — only the server
+ships a way to switch it off. The console copy is the strongest — the only one
+where a caller can hand in tightening material and still cannot move the floor —
+which is the argument for promoting it rather than keeping it as the best of
+three forks. The hub already cites the server's shape as precedent in prose, so
+the duplication is deliberate and unenforced; only a shared seat ends it.
+
+**Already upstream** (read-only survey of the `sugar-ws-rpc` checkout,
+2026-12-29): `WsUrl::parse()` does the whole URL leg and more — scheme, host,
+port, path and query resolved at the boundary, userinfo refused outright, the
+fragment dropped per RFC 6455 §3, ports defaulted to 80/443, and bracketed IPv6
+admitted strictly and stored **bare**, with `hostAuthority()` re-bracketing it
+on demand. That pair is exactly this repo's phlix-console-playback-071 cure (the
+dialled URI keeps the brackets, `peer_name` takes the bare SAN spelling), so the
+URL half of the promotion already exists upstream and this repo simply is not
+consuming it. `Transport\TransportConfig` validates subprotocol tokens and their
+uniqueness, carries `withHeaders()` and a `tlsVerify` boolean, and `WsUrl`
+exposes `isSecure()`.
+
+**What the destination-side half still needs** — the ask, none of it
+implementable from inside this repo:
+
+1. **A Workerman-backed seat.** The package's only production transport
+   (`Transport/WebSocketTransport.php`) is react/event-loop + ratchet/rfc6455
+   with a synchronous bounded dial, and `workerman` appears nowhere in it, while
+   every estate dialer constructs a `Workerman\Connection\AsyncTcpConnection`
+   itself — this repo at `WebSocketDialer.php:79-144`, the server's relay at
+   `phlix-server/src/Hub/RelayConsumer.php:1188`, the hub's federation leaf at
+   `phlix-hub/src/Federation/FederationPeerManager.php:1736`.
+   The seat must own the vendor's two-layer form — a `ws://` URI so
+   `Protocols\Ws` framing resolves, then the public `$transport = 'ssl'` set
+   before `connect()` — because the pinned Workerman 5.x ships no
+   `Protocols\Wss` and a raw `wss://` URI throws in the constructor (this lock
+   installs 5.2.4 and `Protocols/` there holds only Frame, Http, Text, Websocket
+   and Ws; the class docblock's `v5.2.2` and its vendor line citations are the
+   source layout that cure was written against). Either
+   `Transport/WorkermanTransport.php` behind an optional `workerman/workerman`
+   require, or a sibling `sugar-ws-rpc-workerman` package.
+2. **A TLS-posture value object** that can express all three shapes above:
+   `floor` (never-loosen — console and hub), `operator-opt-out` (the server
+   relay's documented knob) and `test-tighten` (a `cafile` pin that may only
+   narrow). `withTlsVerify(bool)` today models only the second, and the boolean
+   is the wrong shape for the first: the console's law is that the key cannot be
+   turned off, not that someone may turn it off.
+3. **Context derivation from `WsUrl`** — `peer_name` from the bare host,
+   `SNI_enabled` false for IP literals (RFC 6066) and true otherwise, the name
+   doubling as the SNI name for hostnames and IPv4. The parts are upstream; the
+   derivation is not.
+4. **One CA-anchor law**: a single env spelling across the estate (today three),
+   env-beats-caller precedence, and an unreadable anchor that refuses the dial
+   loudly instead of degrading to the system store the operator replaced.
+5. **The carrier leg with its ordering contract.** Both the two-entry
+   `bearer, <token>` subprotocol offer and the `Authorization: Bearer` header
+   must be armed before `connect()`, because `Protocols\Ws::onConnect()` builds
+   the handshake the moment the TCP socket is established — the vendor gives no
+   second chance. That is phlix-server's S237 dual-carrier law, and the estate's
+   own split is that only browsers are *forced* onto the subprotocol
+   (`HubRelayConsumer.php:33-37` records a PHP client choosing the header
+   instead). `TransportConfig::withSubprotocols()` already validates the token
+   shape; what is missing is the pre-`connect()` guarantee and the
+   credential-carrier idiom.
+6. **A pump precondition.** This repo's dial refuses to construct without a
+   Workerman event pump (`WorkermanEventBridge::pumpOrThrow()`,
+   `src/Api/SyncPlay/WebSocketDialer.php:129`), so the failure is a named
+   `RuntimeException` rather than a `TypeError` inside the pump. A vendor seat
+   inherits that rule or the next consumer re-rolls it.
+7. **Adoption**, tracked upstream per the seat's Acceptance line: the server's
+   `Hub/RelayConsumer` and the hub's `Federation/FederationPeerManager` move
+   onto the promoted dialer, and the server's off-switch becomes item 2's named
+   policy rather than a private array literal.
+
+**Why this repo cannot delegate yet**: `sugarcraft/sugar-ws-rpc` is not a
+dependency of this project at all — it is absent from `composer.json`'s `require`
+and from `vendor/sugarcraft/`, and `docs/dev/dependencies.md` enumerates the
+26-package `dev-master` chain it is not part of. Writing
+`use SugarCraft\WsRpc\…` here would fail the level-9 static gate and the battery
+on the spot. Establishing the edge is a vendor-sync seat (a `composer require`
+plus a lock bump), which this lane's laws forbid it to run and no open queue row
+carries. The seat's other named file — "then `src/Api/SyncPlay/WebSocketDialer.php`
+delegates" — is therefore blocked on that edge, not on this repo's code: the
+delegation is a two-line change the day the Workerman seat is installable.
+
+**Decision recorded [seat S-playback-037, owner ruling `go` (RULINGS.tsv:274)]**:
+**fund upstream**. `WebSocketDialer` stays the shipped implementation — the
+estate's reference copy, not a fork to be reconciled — with its pointer in the
+class docblock, and this row is the drift note the seat's Acceptance line asks
+for ("Console-side interim: none beyond delegation. Until promoted, keep the
+drift note in docs."). No local rewrite, because law 1 forbids moving behavior
+during a lift: the day the Workerman seat exists, the parity oracle travels with
+it — `tests/Unit/Api/SyncPlay/WebSocketDialerTest.php` (28 methods: the raw
+vendor-construction regression pin, the tighten-never-loosen arms including
+`verify_peer_name => false` inversion, env-beats-caller, the unreadable-anchor
+refusal, the bracketed/bare IPv6 pair, the malformed-host arms ahead of the pump
+guard, and both consumers' default factory routing),
+`tests/Unit/Api/SyncPlay/SyncPlayTlsDialRoundTripTest.php` (a real self-signed
+loopback TLS round trip, with a forked rejection child proving a foreign `cafile`
+pin cannot open the socket) and
+`tests/Unit/Api/SyncPlay/SyncPlayBearerCarrierHandshakeTest.php` (the bearer
+offer and its subset echo). Per law 2 the console keeps the
+`Api\SyncPlay\WebSocketDialer` seam, so both call sites
+(`SyncPlayService.php:559`, `HubRelayConsumer.php:292`) ride a vendor bump
+without change.
+
 ## Standing-asks index (review console-shell-034, UPSTREAM-012)
 
 Every ask this repo carries, in one place, with the file:line that pays for it.
@@ -263,6 +386,7 @@ hooks ask in a class docblock in NO registry (now item 5 of the former).
 | Vendor `AtomicJsonFile` adoption (short-write, 0600 temp, stale-temp sweep, bounded lock) | sugar-core | `Config\AtomicJsonPublisher` | console-shell-034 UPSTREAM-001 — OUT of this seat's coverage (the seat names 002 and 006..012); no open queue row carries it, so the consolidation stays unbooked. Nothing decided here. |
 | `PendingAction` family collapse | this repo, `Ui\ConfirmGate` | three media VOs | L-11 |
 | `PagedCache` (window + clamp + epoch preemption) | sugar-async | `Store\RangeWindow` — law pinned once, `clampEnd` adopted by the two total-knowing stores; SingleFlight half already adopted (S-api-017) | L-12 |
+| `WsDialer` — wss dial ceremony (URL, TLS ctx, auth carrier) on a Workerman seat | sugar-ws-rpc (owns `WsUrl`; no Workerman seat, no TLS-ctx derivation) | `Api\SyncPlay\WebSocketDialer` (shipped; estate reference copy — server `Hub/RelayConsumer` + hub `Federation/FederationPeerManager` each hand-roll a drifted copy) | L-13 |
 
 ## Related follow-up (review console-shell-027)
 

@@ -36,6 +36,19 @@ use Workerman\Connection\AsyncTcpConnection;
  * Call sites keep emitting canonical `wss://` URLs — the correct wire
  * notation, pinned by the URL-builder tests; only this construction
  * step translates it into the vendor's two-layer form.
+ *
+ * Promotion seat (review console-playback-045, S-playback-037): this
+ * ceremony — URL admission, the never-loosen TLS ctx, the auth carrier —
+ * belongs upstream in sugar-ws-rpc (which already owns the URL grammar as
+ * `WsUrl`), and phlix-server's `Hub/RelayConsumer` and phlix-hub's
+ * `Federation/FederationPeerManager` each hand-roll a drifted copy of it.
+ * The promotion is ruled FUND UPSTREAM: this class stays the shipped
+ * implementation and the estate's reference copy until a Workerman-backed
+ * vendor seat is installable here (sugar-ws-rpc is not a dependency of this
+ * project yet — see `docs/dev/upstream-lifts.md` L-13 for the full drift
+ * census, the seven-part vendor ask and the parity-oracle tests that travel
+ * with the lift); the day it is, this class becomes the thin adapter and
+ * every law below moves upstream verbatim, not rewritten.
  */
 final class WebSocketDialer
 {
