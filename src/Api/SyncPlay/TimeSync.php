@@ -88,6 +88,19 @@ namespace Phlix\Console\Api\SyncPlay;
  * contract, pinned at this repo's post-S-playback-012/-013 tip
  * `ad09d8d324063a6e56b82b7267316ac54dedc0fa`.
  *
+ * The r2 fix round on that step grew the corpus from 29 to 34 timesync cases
+ * and rotated its sha256 (`5945d3c3…` → `8b494619…`, both copies in one
+ * commit). The five new cases exist because the SSOT's analyzer cure had
+ * moved `computeIsStable()`'s variance into the double domain — invisible to
+ * every earlier case, since none combined a >2^53 magnitude with a `stable`
+ * expectation — and this file's integer-domain arithmetic (`array_sum() /
+ * count()`, an int whenever the total divides exactly, then int differences
+ * and int squares) is the law the cure was measured back against. That is the
+ * parity the rider's wrapper flip inherits: shared now answers what this class
+ * answers, `phlix-shared/scripts/verify-syncplay-golden-vectors.php`
+ * re-derives the corpus from this repo's pinned blobs, and a 1,000,000-window
+ * sweep of exactly-divisible large-magnitude offsets reports 0 divergences.
+ *
  * This file is the seat's stated "console interim: pin comments only" state:
  * delegation to the shared class lands in the rider commit that follows the
  * shared release tag — the estate has no path-repo or dev-master mechanism

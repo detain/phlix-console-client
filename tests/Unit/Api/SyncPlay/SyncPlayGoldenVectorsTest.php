@@ -28,7 +28,14 @@ use PHPUnit\Framework\TestCase;
  * and a quietly edited copy reddens here first. Every value was pinned
  * against the shipped console math at commit
  * `ad09d8d324063a6e56b82b7267316ac54dedc0fa` (post-S-playback-012/-013),
- * before the lift into `Phlix\Shared\SyncPlay\{Framing, TimeSync}`.
+ * before the lift into `Phlix\Shared\SyncPlay\{Framing, TimeSync}`. The five
+ * `S-playback-038 r2` timesync arms rode the fix round that cured the
+ * precision regression the shared analyzer cure introduced — they pin the
+ * integer-domain variance at 1e18 magnitudes, which is the input class every
+ * original vector left untested (r2 major: no case combined a >2^53 magnitude
+ * with a `stable` expectation, so "corpus re-green" could not fail on the
+ * changed line). The console twin answers them because it never lost the
+ * `(int)` domain; that is the parity this leg proves.
  *
  * This is the console leg of the tripwire the seat's Acceptance line asks
  * for ("golden-vector fixtures all three repos run"). The console classes
@@ -49,7 +56,7 @@ final class SyncPlayGoldenVectorsTest extends TestCase
      * either the lift broke behavior or a repo found a genuine divergence,
      * and both go through the queue, never through a silent edit.
      */
-    private const FIXTURE_SHA256 = '5945d3c3032538c62c364301233035ff84d39d8aa09bdf93f1cd8f806e26f87a';
+    private const FIXTURE_SHA256 = '8b49461964d25066ebd12b4a1c1ceb228b131023a20999197c71328d94d522c5';
 
     public function testVendoredCorpusIsByteIdenticalToTheSsotFixture(): void
     {
@@ -82,7 +89,7 @@ final class SyncPlayGoldenVectorsTest extends TestCase
         $this->assertCount(2, $vectors['constants']['framing']);
         $this->assertCount(8, $vectors['constants']['timesync']);
         $this->assertCount(24, $vectors['framing']);
-        $this->assertCount(29, $vectors['timesync']);
+        $this->assertCount(34, $vectors['timesync']);
     }
 
     public function testLawConstantsAreThePinnedValues(): void

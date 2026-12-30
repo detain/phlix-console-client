@@ -21,6 +21,18 @@
  * of one wire law drifted until the twin-divisor bug shipped — the hash pin
  * is the structural answer).
  *
+ * The fix round r2 added the five timesync cases named "S-playback-038 r2":
+ * the 58d2a40 analyzer cure had moved the stability variance into the double
+ * domain and flipped isStable() at 1e18 magnitudes, and no existing case
+ * pinned BOTH a >2^53 magnitude and a stable expectation, so the corpus could
+ * not see it. Their expectations were captured from the SAME pre-lift console
+ * class (ad09d8d, loaded standalone into a scratch namespace) exactly as the
+ * original vectors were — never read off the new code — and the cure was
+ * accepted only after a 1,000,000-window exactly-divisible-magnitude sweep
+ * (scratch copy) reported 0 divergences pre-lift-vs-fixed across every
+ * public output. A later lane re-deriving parity needs that method, not just
+ * these numbers: the capture harness itself was a run artifact.
+ *
  * Case shapes:
  *   constants  — the law VALUES both classes carry (the divisor-bug class
  *                hides in these numbers as much as in the formulas).
@@ -523,6 +535,102 @@ return [
                 ['op' => 'sample', 'args' => [0, 10, 10, 0], 'adv' => [0, 0]],
             ],
             'expect' => ['stable' => false, 'count' => 4, 'offset' => 10],
+        ],
+        [
+            'name' => 'S-playback-038 r2 CRITICAL: five rtt-0 samples at 1e18 step 8 — integer-domain variance 128 is NOT stable (a double mean collapses every difference to 0)',
+            'wall' => 0,
+            'mono' => 0,
+            'ops' => [
+                ['op' => 'sample', 'args' => [0, 1000000000000000000, 1000000000000000000, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000008, 1000000000000000008, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000016, 1000000000000000016, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000024, 1000000000000000024, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000032, 1000000000000000032, 0], 'adv' => [0, 0]],
+            ],
+            'expect' => [
+                'offset' => 315576000000,
+                'latency' => 0,
+                'stable' => false,
+                'count' => 5,
+                'trained' => true,
+                'syncTime' => 315576000000,
+            ],
+        ],
+        [
+            'name' => 'S-playback-038 r2 CRITICAL: 1e18 step 5 — variance exactly 50 stays NOT stable at a wild magnitude (the §5 strict law and the integer domain at once)',
+            'wall' => 0,
+            'mono' => 0,
+            'ops' => [
+                ['op' => 'sample', 'args' => [0, 1000000000000000000, 1000000000000000000, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000005, 1000000000000000005, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000010, 1000000000000000010, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000015, 1000000000000000015, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000020, 1000000000000000020, 0], 'adv' => [0, 0]],
+            ],
+            'expect' => [
+                'offset' => 315576000000,
+                'latency' => 0,
+                'stable' => false,
+                'count' => 5,
+                'trained' => true,
+            ],
+        ],
+        [
+            'name' => 'S-playback-038 r2 CRITICAL (other direction): 1e17 step 3 — integer-domain variance 18 IS stable where a double mean manufactures spread',
+            'wall' => 0,
+            'mono' => 0,
+            'ops' => [
+                ['op' => 'sample', 'args' => [0, 100000000000000000, 100000000000000000, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 100000000000000003, 100000000000000003, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 100000000000000006, 100000000000000006, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 100000000000000009, 100000000000000009, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 100000000000000012, 100000000000000012, 0], 'adv' => [0, 0]],
+            ],
+            'expect' => [
+                'offset' => 315576000000,
+                'latency' => 0,
+                'stable' => true,
+                'count' => 5,
+                'trained' => true,
+            ],
+        ],
+        [
+            'name' => 'S-playback-038 r2 control: an INDIVISIBLE sum at 1e18 divided to a double before the lift too — the double-domain arm is unchanged',
+            'wall' => 0,
+            'mono' => 0,
+            'ops' => [
+                ['op' => 'sample', 'args' => [0, 1000000000000000000, 1000000000000000000, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000008, 1000000000000000008, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000016, 1000000000000000016, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000024, 1000000000000000024, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 1000000000000000033, 1000000000000000033, 0], 'adv' => [0, 0]],
+            ],
+            'expect' => [
+                'offset' => 315576000000,
+                'latency' => 0,
+                'stable' => true,
+                'count' => 5,
+                'trained' => true,
+            ],
+        ],
+        [
+            'name' => 'S-playback-038 r2 control: just BELOW the 2^53 boundary (step 8, divisible) — exact int and exact double agree, variance 128 NOT stable',
+            'wall' => 0,
+            'mono' => 0,
+            'ops' => [
+                ['op' => 'sample', 'args' => [0, 9007199254740952, 9007199254740952, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 9007199254740960, 9007199254740960, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 9007199254740968, 9007199254740968, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 9007199254740976, 9007199254740976, 0], 'adv' => [0, 0]],
+                ['op' => 'sample', 'args' => [0, 9007199254740984, 9007199254740984, 0], 'adv' => [0, 0]],
+            ],
+            'expect' => [
+                'offset' => 315576000000,
+                'latency' => 0,
+                'stable' => false,
+                'count' => 5,
+                'trained' => true,
+            ],
         ],
     ],
 ];
